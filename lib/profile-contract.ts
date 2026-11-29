@@ -88,6 +88,7 @@ export function parseUserProfile(value: unknown): UserProfile {
     email: requiredString(source.email, "邮箱"),
     createdAt: parseProfileDateTime(source.createdAt, "注册时间"),
     updatedAt: parseProfileDateTime(source.updatedAt, "更新时间"),
+    ...(typeof source.role === "string" ? { role: source.role } : {}),
   };
 }
 

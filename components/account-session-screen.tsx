@@ -37,6 +37,7 @@ export function AccountSessionScreen() {
       </dl>
       <div className="detail-actions">
         <Link className="button" href="/me" prefetch={false}>我的收藏</Link>
+        {user.role === "ROLE_ADMIN" ? <Link className="button button-primary" href="/admin" prefetch={false}>管理员控制端</Link> : null}
         <button className="button" type="button" onClick={logout}>退出登录</button>
       </div>
     </section>

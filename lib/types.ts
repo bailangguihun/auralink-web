@@ -19,6 +19,7 @@ export type AuthResponse = {
   userId: number;
   username: string;
   fullName: string | null;
+  role?: string;
 };
 
 export type UserProfile = {
@@ -28,6 +29,7 @@ export type UserProfile = {
   email: string;
   createdAt: string | null;
   updatedAt: string | null;
+  role?: string;
 };
 
 export type PaintingImage = {

@@ -23,9 +23,9 @@ function useIncoming() {
   }, [actorId]);
   return { handoff, actorId, dismiss: () => { sessionStorage.removeItem(communityHandoffKey(actorId)); setHandoff(null); window.dispatchEvent(new Event("artlive:community-handoff")); } };
 }
-export function CommunityAssistantBanner({ onNew, buttonClassName }: { onNew: () => void; buttonClassName: string }) {
+export function CommunityAssistantBanner({ onNew, disabled, buttonClassName }: { onNew: () => void; disabled: boolean; buttonClassName: string }) {
   const { handoff } = useIncoming();
-  return handoff ? <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--line)", color: "var(--text-soft)", fontSize: ".8rem", lineHeight: 1.9 }}>社区作品《{handoff.title || "未命名作品"}》已准备好。选择会话后，可以导入作品与问题。<button type="button" className={buttonClassName} style={{ marginLeft: 14 }} onClick={onNew}>新建一个对话 ↗</button></div> : null;
+  return handoff ? <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--line)", color: "var(--text-soft)", fontSize: ".8rem", lineHeight: 1.9 }}>社区作品《{handoff.title || "未命名作品"}》已准备好。选择会话后，可以导入作品与问题。<button type="button" className={buttonClassName} style={{ marginLeft: 14 }} onClick={onNew} disabled={disabled}>新建一个对话 ↗</button></div> : null;
 }
 export function CommunityAssistantImport({ disabled, textPresent, onText, onImage, readImages, onReference, run, className, buttonClassName }: {
   disabled: boolean; textPresent: boolean; onText: (text: string) => void;

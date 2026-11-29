@@ -249,12 +249,17 @@ try {
   await owner.goto(web + '/assistant?session=' + assistantId(1));
   await owner.getByRole('button', { name:'导入作品与问题', exact:true }).click();
   await owner.getByText(/图片配额不足，服务器未接受这次新增上传/).first().waitFor();
+  const importDraft=owner.getByRole('textbox', {name:'消息',exact:true});
+  assert((await importDraft.inputValue()).includes('用于助手导入恢复的隔离作品'));
+  assert(await owner.getByRole('button', {name:'发送消息',exact:true}).isDisabled());
+  await importDraft.fill((await importDraft.inputValue()) + '\n保留手动修改的导入问题');
   assert.equal(assistant.attachments.length, 1);
   assert.equal(await owner.getByRole('region', { name:'社区作品导入' }).getByRole('checkbox', { checked:true }).count(), 4);
   await owner.getByRole('button', { name:'导入作品与问题', exact:true }).click();
   await owner.getByRole('button', { name:'导入作品与问题', exact:true }).waitFor({ state:'detached' });
   assert.equal(assistant.attachments.length,4); assert.equal(uploadAttempts,5,'confirmed first image is not uploaded twice');
   assert((await owner.getByRole('textbox', { name:'消息',exact:true }).inputValue()).includes('用于助手导入恢复的隔离作品'));
+  assert((await importDraft.inputValue()).includes('保留手动修改的导入问题'));
   assert.equal(assistant.unknown.length,0);
   checked('four-image assistant import resumes after partial refusal without repeating the confirmed upload');
   // Explicitly remove an imported file; a fresh import checks the actual draft.

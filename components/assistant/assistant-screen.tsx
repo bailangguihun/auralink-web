@@ -1,44 +1,66 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useSession } from '@/components/session-provider';
 import { LoadingSection, LoadingStatus, SkeletonRows, PendingIndicator } from '@/components/loading';
-import { AssistantLoading, ConversationLoading } from './assistant-loading';
+import { ConversationLoading } from './assistant-loading';
 import { StatePanel } from '@/components/state-panel';
 import { ApiError, isAbortError } from '@/lib/api';
 import { assistantPage, assistantRequest, exportAssistant, OperationLedger } from '@/lib/assistant-api';
 import type { Attachment } from '@/lib/assistant-contracts';
+import type { AssistantWorkspace, RunDetails as RunDetailsRecord } from '@/lib/assistant-contracts';
 import { terminal, stateLabel, stageLabels, mergeItems, ragflowAvailable, webSearchAvailable, assistantRetrievalRequest, assistantGenerationAvailable, assistantGenerationNotice, type AssistantStatus, type AssistantSession, type Branch, type Message, type Run, type Registry, type Citation, type Choice, type Summary, type Timeline, type Page, type ArtworkReference, assistantDate, platformCitationFields } from '@/lib/assistant-contracts';
 import { subscribeAssistant } from '@/lib/assistant-stream';
 import { useAssistantAccess } from './use-assistant-access';
 import { useAssistantAttachments } from './use-assistant-attachments';
 import { assistantImageAccept, assistantImageFile, isAssistantImageInput } from '@/lib/assistant-image-input';
-import { PrivateAttachment, UploadingAttachment } from './private-attachment';
+import { AssistantAttachmentMedia, PrivateAttachment, UploadingAttachment } from './private-attachment';
 import { AssistantStorage } from './assistant-storage';
 import { useBrowserSpeech } from './use-browser-speech';
-import { ArtworkSelection } from './artwork-selection';
 import { selectedArtworkReferences, reconcileRejectedArtworkSubmission, artworkRunFailureNotice } from '@/lib/assistant-artworks';
 import { AssistantPanel, AssistantModelPicker } from './assistant-panels';
-import { AssistantMarkdown } from './assistant-markdown';
+import { useRunDetails } from './use-run-details';
+import { useNearViewport } from './use-near-viewport';
 import { CommunityAssistantBanner, CommunityAssistantImport, CommunityShareReply } from '@/components/community/community-assistant-bridge';
 import { assistantMarkdownLink, assistantVisibleMarkdown, assertAssistantSources } from '@/lib/assistant-presentation';
+import { readCache } from '@/lib/read-cache';
 import styles from './assistant.module.css';
 const enc = encodeURIComponent;
 const inputModeLabel = { text: '文字', image: '图片', voice: '语音转写', 'voice+image': '语音转写＋图片' };
 const empty = <T,>(): Page<T> => ({ items: [], nextCursor: null, hasMore: false });
+const sessionListCacheKey = 'assistant:sessions:page';
+const sessionListCacheTtlMs = 15_000;
+const AssistantMarkdown = dynamic(() => import('./assistant-markdown').then(module => module.AssistantMarkdown), {
+  loading: () => <LoadingStatus label="正在准备消息正文" />,
+});
+const ArtworkSelection = dynamic(() => import('./artwork-selection').then(module => module.ArtworkSelection), {
+  loading: () => <LoadingStatus label="正在准备作品选择" />,
+});
 type Access = ReturnType<typeof useAssistantAccess>;
-function usePage<T>(path: string | null, access: Access, id: (row: T) => string, revision = 0, prepend = false, keepItems = false, reportErrors = true) {
+function usePage<T>(path: string | null, access: Access, id: (row: T) => string, revision = 0, prepend = false, keepItems = false, reportErrors = true, { initialPage, cacheKey }: { initialPage?: Page<T>; cacheKey?: string } = {}) {
   const [retry, setRetry] = useState(0);
-  const [snapshot, setSnapshot] = useState<{ path: string | null; page: Page<T> }>({ path: null, page: empty() });
-  const [loading, setLoading] = useState(Boolean(path)); const [error, setError] = useState('');
+  const [snapshot, setSnapshot] = useState<{ path: string | null; page: Page<T> }>(() => ({ path: initialPage ? path : null, page: initialPage ?? empty() }));
+  const [loading, setLoading] = useState(Boolean(path && !initialPage)); const [error, setError] = useState('');
   const epoch = useRef(0); const idRef = useRef(id); idRef.current = id;
   const readController = useRef<AbortController | null>(null);
-  const { request, report } = access;
+  const { request, report, sessionIdentity: { generation } } = access;
   const page = snapshot.path === path ? snapshot.page : empty<T>();
   useEffect(() => {
     const current = ++epoch.current; const controller = new AbortController(); readController.current = controller;
+    const cleanup = () => { epoch.current = current + 1; controller.abort(); };
+    if (initialPage && revision === 0 && retry === 0) return cleanup;
+    const cached = path && cacheKey ? readCache.peek<Page<T>>(generation, cacheKey) : undefined;
+    if (cached) {
+      setSnapshot({ path, page: cached }); setError(''); setLoading(false);
+      return cleanup;
+    }
     setSnapshot(old => old.path === path ? old : { path, page: empty() }); setError(''); setLoading(Boolean(path));
-    if (path) void request((token, signal) => assistantPage<T>(path, token, signal), controller.signal).then(value => {
+    const load = (address: string) => {
+      const read = (signal: AbortSignal) => request((token, requestSignal) => assistantPage<T>(address, token, requestSignal), signal);
+      return cacheKey ? readCache.read(generation, cacheKey, read, { ttlMs: sessionListCacheTtlMs, signal: controller.signal }) : read(controller.signal);
+    };
+    if (path) void load(path).then(value => {
       if (current === epoch.current) setSnapshot(old => {
         // Messages are append-only in this branch. Keep explicitly paged older
         // messages and their cursor when refreshing the latest page.
@@ -50,8 +72,8 @@ function usePage<T>(path: string | null, access: Access, id: (row: T) => string,
       if (error instanceof ApiError && [401, 403, 404, 410].includes(error.status)) setSnapshot({ path, page: empty() });
       setError(error instanceof Error ? error.message : '读取失败'); if (reportErrors) report(error);
     }).finally(() => { if (current === epoch.current) setLoading(false); });
-    return () => { epoch.current = current + 1; controller.abort(); };
-  }, [path, revision, request, report, keepItems, retry, reportErrors, prepend]);
+    return cleanup;
+  }, [path, revision, request, report, keepItems, retry, reportErrors, prepend, initialPage, cacheKey, generation]);
   const more = async () => {
     if (!path || loading || !page.hasMore || !page.nextCursor) return; const current = epoch.current; setLoading(true); setError('');
     try {
@@ -64,13 +86,16 @@ function usePage<T>(path: string | null, access: Access, id: (row: T) => string,
       }
     } finally { if (current === epoch.current) setLoading(false); }
   };
-  return { ...page, loading: loading || (!!path && snapshot.path !== path), error: snapshot.path === path ? error : '', more, retry: () => setRetry(value => value + 1) };
+  return { ...page, loading: loading || (!!path && snapshot.path !== path), error: snapshot.path === path ? error : '', more, retry: () => {
+    if (cacheKey) readCache.invalidate(generation, cacheKey);
+    setRetry(value => value + 1);
+  } };
 }
 function LoadMore({ page, label }: { page: { hasMore: boolean; loading: boolean; error?: string; more: () => Promise<void>; retry?: () => void }; label: string }) {
   return <>{page.error ? <p role="alert" className={styles.error}>{page.error}{!page.hasMore && page.retry ? <button type="button" className={styles.small} onClick={page.retry}>重新读取</button> : null}</p> : null}{page.hasMore ? <button type="button" className={styles.small} disabled={page.loading} onClick={() => void page.more()}>{page.loading ? <><PendingIndicator /> 正在读取…</> : label}</button> : null}</>;
 }
-function EmptyConversation({ action }: { action?: () => void }) {
-  return <div className={styles.emptyConversation}><span className={styles.seal} aria-hidden>画</span><span className={styles.eyebrow}>ARTLIVE · 国画助手</span><h1>落笔之前，一起想想</h1><p>从一幅画、一个念头开始。<br />聊笔墨、构图与设色，让灵感慢慢成形。</p>{action ? <button className="button button-primary" onClick={action}>开始新的对话</button> : <p className={styles.meta}>写下画题，或选用平台作品、附上自己的图片。</p>}<small>对话与图片归当前账号所有，登录后可继续查看。</small></div>;
+function EmptyConversation({ action, disabled = false }: { action?: () => void; disabled?: boolean }) {
+  return <div className={styles.emptyConversation}><span className={styles.seal} aria-hidden>画</span><span className={styles.eyebrow}>ARTLIVE · 国画助手</span><h1>落笔之前，一起想想</h1><p>从一幅画、一个念头开始。<br />聊笔墨、构图与设色，让灵感慢慢成形。</p>{action ? <button className="button button-primary" onClick={action} disabled={disabled}>开始新的对话</button> : <p className={styles.meta}>写下画题，或选用平台作品、附上自己的图片。</p>}<small>对话与图片归当前账号所有，登录后可继续查看。</small></div>;
 }
 function Dialog({ title, children, close }: { title: string; children: React.ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -82,9 +107,12 @@ export function AssistantScreen() {
   return <AssistantAccount key={sessionIdentity.generation} />;
 }
 function AssistantAccount() {
-  const { user } = useSession(); const [error, setError] = useState(''); const access = useAssistantAccess(setError); const [status, setStatus] = useState<AssistantStatus | null>(null); const [registry, setRegistry] = useState<Registry | null>(null); const [unavailable, setUnavailable] = useState(false); const [revision, setRevision] = useState(0); const [selected, setSelected] = useState<string | null>(null); const [dialog, setDialog] = useState(false); const [title, setTitle] = useState('新的国画对话'); const [busy, setBusy] = useState(false); const opBusy = useRef(false);
-  const [generationChecking, setGenerationChecking] = useState(true);
-  const [generationReady, setGenerationReady] = useState(false);
+  const { user } = useSession(); const [error, setError] = useState(''); const access = useAssistantAccess(setError); const [status, setStatus] = useState<AssistantStatus | null>(null); const [registry, setRegistry] = useState<Registry | null>(null); const [unavailable, setUnavailable] = useState(false); const [selected, setSelected] = useState<string | null>(null); const [dialog, setDialog] = useState(false); const [title, setTitle] = useState('新的国画对话'); const [busy, setBusy] = useState(false); const opBusy = useRef(false);
+  const [statusRevision, setStatusRevision] = useState(0);
+  const [modelsRevision, setModelsRevision] = useState(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
+  const [statusChecking, setStatusChecking] = useState(true);
+  const [modelRead, setModelRead] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -94,55 +122,73 @@ function AssistantAccount() {
     return () => { viewport?.removeEventListener('resize', fit); window.removeEventListener('resize', fit); };
   }, []);
   const [ledger] = useState(() => new OperationLedger(typeof window !== 'undefined' ? window.sessionStorage : undefined, `assistant.operation:${user?.id}`));
-  const { request, report } = access;
-  const sessions = usePage<AssistantSession>(status?.enabled ? '/sessions/page' : null, access, row => row.id, revision);
+  const { request, report, sessionIdentity: { generation } } = access;
+  const sessions = usePage<AssistantSession>(status?.enabled ? '/sessions/page' : null, access, row => row.id, sessionRevision, false, false, false, { cacheKey: sessionListCacheKey });
+  const refreshStatus = () => { setStatusChecking(true); setStatusRevision(value => value + 1); };
+  const refreshModels = () => { setError(''); setModelRead('loading'); setModelsRevision(value => value + 1); };
+  const canReadModels = Boolean(status?.enabled && status.executionAvailable);
+  const generationChecking = statusChecking || modelRead === 'loading';
+  const generationReady = canReadModels && !statusChecking && !unavailable && modelRead === 'ready';
+  const refreshSessions = useCallback(() => {
+    readCache.invalidate(generation, sessionListCacheKey);
+    setSessionRevision(value => value + 1);
+  }, [generation]);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('session'); if (id && /^[0-9a-f-]{36}$/i.test(id)) setSelected(id);
   }, []);
   useEffect(() => {
-    let alive = true; setUnavailable(false); setError(''); setGenerationReady(false); setGenerationChecking(true);
-    void request((token, signal) => assistantRequest<AssistantStatus>('/status', token, signal)).then(async value => {
-      if (!alive) return; setStatus(value);
-      if (value.executionAvailable) {
-        try { const models = await request((token, signal) => assistantRequest<Registry>('/models', token, signal)); if (alive) { setRegistry(models); setGenerationReady(true); } }
-        catch (error) { if (alive) report(error); }
-      }
-    }).catch(error => { if (alive) { setUnavailable(true); report(error); } }).finally(() => { if (alive) setGenerationChecking(false); });
-    return () => { alive = false; };
-  }, [request, report, revision]);
+    const controller = new AbortController();
+    setUnavailable(false); setError(''); setStatusChecking(true);
+    void request((token, signal) => assistantRequest<AssistantStatus>('/status', token, signal), controller.signal)
+      .then(value => { if (!controller.signal.aborted) setStatus(value); })
+      .catch(error => { if (!controller.signal.aborted) { setUnavailable(true); report(error); } })
+      .finally(() => { if (!controller.signal.aborted) setStatusChecking(false); });
+    return () => controller.abort();
+  }, [request, report, statusRevision]);
+  useEffect(() => {
+    setModelRead('loading');
+    if (!canReadModels) { setRegistry(null); return; }
+    const controller = new AbortController();
+    void request((token, signal) => assistantRequest<Registry>('/models', token, signal), controller.signal)
+      .then(value => { if (!controller.signal.aborted) { setRegistry(value); setModelRead('ready'); } })
+      .catch(error => { if (!controller.signal.aborted) { setModelRead('error'); report(error); } });
+    return () => controller.abort();
+  }, [canReadModels, request, report, modelsRevision]);
   useEffect(() => {
     if (!status?.enabled) return; let alive = true;
     const pending = ledger.entries().find(([scope]) => scope === 'CREATE_SESSION');
     if (pending) void request((token, signal) => assistantRequest<{ status: string; resultId?: string }>('/requests/resolve', token, signal, 'POST', { operation: 'CREATE_SESSION', requestKey: pending[1].key })).then(result => {
       if (!alive || result.status !== 'FOUND' || !result.resultId) return;
-      ledger.resolved('CREATE_SESSION'); setSelected(result.resultId); setRevision(value => value + 1);
+      ledger.resolved('CREATE_SESSION'); setSelected(result.resultId); refreshSessions();
       const url = new URL(window.location.href); url.searchParams.set('session', result.resultId); window.history.replaceState(null, '', url);
     }).catch(error => { if (alive) report(error); });
     return () => { alive = false; };
-  }, [status?.enabled, ledger, request, report]);
+  }, [status?.enabled, ledger, request, report, refreshSessions]);
   const select = (id: string | null) => { setSessionsOpen(false); setError(''); setSelected(id); const url = new URL(window.location.href); if (id) url.searchParams.set('session', id); else url.searchParams.delete('session'); window.history.replaceState(null, '', url); };
   const create = async (event: React.FormEvent) => {
-    event.preventDefault(); if (opBusy.current) return; opBusy.current = true; setBusy(true); setError('');
-    try { const payload = { title }; const key = await ledger.key('CREATE_SESSION', payload); const value = await request((token, signal) => assistantRequest<AssistantSession>('/sessions', token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved('CREATE_SESSION'); setDialog(false); select(value.id); setRevision(value => value + 1); }
+    event.preventDefault(); if (opBusy.current || !status?.enabled) return; opBusy.current = true; setBusy(true); setError('');
+    try { const payload = { title }; const key = await ledger.key('CREATE_SESSION', payload); const value = await request((token, signal) => assistantRequest<AssistantSession>('/sessions', token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved('CREATE_SESSION'); setDialog(false); select(value.id); refreshSessions(); }
     catch (error) { report(error); } finally { opBusy.current = false; setBusy(false); }
   };
-  const newSession = () => { setSessionsOpen(false); setTitle('新的国画对话'); setDialog(true); };
-  const sessionList = <><div className={styles.sidebarHeading}><span className={styles.eyebrow}>ARTLIVE ASSISTANT</span><h2>国画助手</h2></div><button className={styles.newSession} onClick={newSession}><span aria-hidden>＋</span> 新建对话</button><p className={styles.meta}>我的对话</p>
-    {sessions.loading && !sessions.items.length ? <LoadingSection label="正在读取会话" onRetry={sessions.retry}><SkeletonRows lines={5} /></LoadingSection> : !sessions.error && !sessions.items.length ? <p>还没有对话，从一次提问开始。</p> : null}
+  const newSession = () => { if (!status?.enabled) return; setSessionsOpen(false); setTitle('新的国画对话'); setDialog(true); };
+  const checkingStatus = !status && !unavailable;
+  const sessionList = <><div className={styles.sidebarHeading}><span className={styles.eyebrow}>ARTLIVE ASSISTANT</span><h2>国画助手</h2></div><button className={styles.newSession} onClick={newSession} disabled={!status?.enabled}><span aria-hidden>＋</span> 新建对话</button><p className={styles.meta}>我的对话</p>
+    {checkingStatus ? <LoadingSection label="正在确认助手状态" onRetry={refreshStatus}><SkeletonRows lines={5} /></LoadingSection> : sessions.loading && !sessions.items.length ? <LoadingSection label="正在读取会话" onRetry={sessions.retry}><SkeletonRows lines={5} /></LoadingSection> : status?.enabled && !sessions.error && !sessions.items.length ? <p>还没有对话，从一次提问开始。</p> : null}
     <ul>{sessions.items.map(session => <li key={session.id}><button className={styles.session} data-testid="assistant-session" aria-current={selected === session.id} onClick={() => select(session.id)}><strong>{session.title}</strong><time>{assistantDate(session.createdAt).toLocaleDateString('zh-CN')}</time></button></li>)}</ul><LoadMore page={sessions} label="更多会话" /><p className={styles.sidebarNote}>私有会话 · 随账号保存</p></>;
-  return <div ref={pageRef} className={styles.page} data-navigation-page="">
-    <CommunityAssistantBanner onNew={newSession} buttonClassName={styles.small} />
+  return <div ref={pageRef} className={styles.page} data-navigation-page="" data-progressive-route="" data-progressive-images="" aria-busy={checkingStatus}>
+    <CommunityAssistantBanner onNew={newSession} disabled={!status?.enabled} buttonClassName={styles.small} />
     {process.env.NEXT_PUBLIC_ASSISTANT_SIMULATED === 'true' ? <span className={styles.previewBadge}>隔离预览 · 模拟模型与资料</span> : null}
-    {error ? <div className={`${styles.notice} ${styles.error}`} role="alert">{error}<button className={styles.small} onClick={() => { setError(''); setRevision(value => value + 1); }}>刷新记录</button></div> : null}
-    {!status && !unavailable ? <AssistantLoading embedded /> : unavailable && !status ? <StatePanel kind="unavailable" title="助手暂不可用" description="其他 ArtLIVE 页面仍可使用。" actionLabel="重新连接" onAction={() => setRevision(value => value + 1)} /> : !status?.enabled ? <StatePanel kind="unavailable" title="助手尚未启用" description="当前服务未开放助手；不会发起模型请求。" /> : <>
-      {status.executionAvailable && !generationReady ? <div className={styles.notice}>{generationChecking ? <LoadingStatus label="正在确认生成能力，已保存内容仍可浏览" /> : <><span>生成能力未确认，暂不能发送。</span><button className={styles.small} onClick={() => setRevision(value => value + 1)}>重新核对能力</button></>}</div> : null}
-      {!status.executionAvailable ? <p className={styles.notice}>当前为历史模式：可以浏览、导出与管理已保存记录；新对话生成暂不可用。</p> : !assistantGenerationAvailable(status) ? <p className={styles.notice} role="status">{assistantGenerationNotice(status.generationState)}<button className={styles.small} onClick={() => setRevision(value => value + 1)}>刷新生成状态</button></p> : null}
+    {error ? <div className={`${styles.notice} ${styles.error}`} role="alert">{error}<button className={styles.small} onClick={() => { refreshSessions(); refreshStatus(); refreshModels(); }}>刷新记录</button></div> : null}
+    {canReadModels && !generationReady ? <div className={styles.notice}>{generationChecking ? <LoadingStatus label="正在确认生成能力，已保存内容仍可浏览" /> : <><span>生成能力未确认，暂不能发送。</span><button className={styles.small} onClick={unavailable ? refreshStatus : refreshModels}>重新核对能力</button></>}</div> : null}
+    {status?.enabled ? !status.executionAvailable ? <p className={styles.notice}>当前为历史模式：可以浏览、导出与管理已保存记录；新对话生成暂不可用。</p> : !assistantGenerationAvailable(status) ? <p className={styles.notice} role="status">{assistantGenerationNotice(status.generationState)}<button className={styles.small} onClick={refreshStatus}>刷新生成状态</button></p> : null : null}
       <div className={styles.layout}><aside className={styles.sidebar} aria-label="会话列表">{sessionList}</aside><main className={styles.main}>
-        <div className={styles.mobileSessions}><button className={styles.small} onClick={() => setSessionsOpen(true)} aria-haspopup="dialog">☰ 我的对话</button><span>国画助手</span><button className={styles.small} onClick={newSession} aria-label="新建会话">＋</button></div>
-        {selected ? <SessionWorkspace key={selected} id={selected} status={status} registry={registry} generationReady={generationReady} ledger={ledger} onChanged={() => setRevision(value => value + 1)} onDeleted={() => { select(null); setRevision(value => value + 1); }} /> : <EmptyConversation action={newSession} />}
+        <div className={styles.mobileSessions}><button className={styles.small} onClick={() => setSessionsOpen(true)} aria-haspopup="dialog">☰ 我的对话</button><span>国画助手</span><button className={styles.small} onClick={newSession} disabled={!status?.enabled} aria-label="新建会话">＋</button></div>
+        {!status && unavailable ? <StatePanel kind="unavailable" title="助手暂不可用" description="其他 ArtLIVE 页面仍可使用。" actionLabel="重新连接" onAction={refreshStatus} />
+          : status && !status.enabled ? <StatePanel kind="unavailable" title="助手尚未启用" description="当前服务未开放助手。" />
+          : selected && status?.enabled ? <SessionWorkspace key={selected} id={selected} status={status} registry={registry} generationReady={generationReady} ledger={ledger} onChanged={refreshSessions} onDeleted={() => { select(null); refreshSessions(); }} />
+          : selected ? <ConversationLoading /> : <EmptyConversation action={newSession} disabled={!status?.enabled} />}
       </main></div>
       {sessionsOpen ? <AssistantPanel title="我的对话" eyebrow="SESSIONS" close={() => setSessionsOpen(false)}><div className={styles.sessionDrawer}>{sessionList}</div></AssistantPanel> : null}
-    </>}
     {dialog ? <Dialog title="新建会话" close={() => setDialog(false)}><form onSubmit={event => void create(event)}>{error ? <p role="alert" className={styles.error}>{error}</p> : null}<label>会话名称<input autoFocus value={title} maxLength={160} required onChange={event => setTitle(event.target.value)} /></label><footer><button type="button" className="button" onClick={() => setDialog(false)}>返回</button><button className="button button-primary" disabled={busy}>创建会话</button></footer></form></Dialog> : null}
   </div>;
 }
@@ -150,13 +196,39 @@ function SessionWorkspace({ id, status, registry, generationReady, ledger, onCha
   const [error, setError] = useState(''); const access = useAssistantAccess(setError); const { request, report } = access;
   const deletedRef = useRef(onDeleted); deletedRef.current = onDeleted;
   const [session, setSession] = useState<AssistantSession | null>(null); const [branchId, setBranchId] = useState<string | null>(null); const [revision, setRevision] = useState(0); const [busy, setBusy] = useState(false); const opBusy = useRef(false);
+  const [workspace, setWorkspace] = useState<AssistantWorkspace | null>(null);
   const downloads = useRef(new Set<string>());
   useEffect(() => { const urls = downloads.current; return () => { urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); }; }, []);
   const [managementOpen, setManagementOpen] = useState(false);
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null); const [title, setTitle] = useState(''); const [exportHistory, setExportHistory] = useState(false);
-  const branches = usePage<Branch>(`/sessions/${enc(id)}/branches/page`, access, row => row.id, revision);
+  const branches = usePage<Branch>(managementOpen ? `/sessions/${enc(id)}/branches/page` : null, access, row => row.id, revision);
   const reload = useCallback(() => setRevision(value => value + 1), []);
-  useEffect(() => { let alive = true; void request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal)).then(value => { if (alive) { setSession(value); setBranchId(current => current || value.activeBranchId); } }).catch(error => { if (alive) { if (error instanceof ApiError && [403, 404, 410].includes(error.status)) deletedRef.current(); else report(error); } }); return () => { alive = false; }; }, [id, revision, request, report]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const path = `/sessions/${enc(id)}`;
+    const read = async (token: string, signal: AbortSignal) => {
+      if (revision === 0) {
+        try { return await assistantRequest<AssistantWorkspace | AssistantSession>(path + '?includeWorkspace=true', token, signal); }
+        catch (error) {
+          if (signal.aborted || isAbortError(error) || (error instanceof ApiError && [401, 403, 404, 410].includes(error.status))) throw error;
+          // Fetch each panel independently if the bundled read failed.
+        }
+      }
+      return assistantRequest<AssistantSession>(path, token, signal);
+    };
+    void request(read, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      const current = 'session' in value ? value.session : value;
+      if ('session' in value) setWorkspace(value);
+      setSession(current);
+      setBranchId(previous => previous || current.activeBranchId);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && [403, 404, 410].includes(error.status)) deletedRef.current();
+      else report(error);
+    });
+    return () => controller.abort();
+  }, [id, revision, request, report]);
   const update = async (payload: object) => { if (!session) return; const current = await request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal)); const result = await request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal, 'PATCH', { expectedVersion: current.version, ...payload })); setSession(result); onChanged(); };
   const switchBranch = async (next: string) => { if (opBusy.current) return; opBusy.current = true; setBusy(true); try { await update({ activeBranchId: next }); setBranchId(next); reload(); } catch (error) { report(error); } finally { opBusy.current = false; setBusy(false); } };
   const mutate = async (event: React.FormEvent) => {
@@ -168,7 +240,7 @@ function SessionWorkspace({ id, status, registry, generationReady, ledger, onCha
   return <>
     {error ? <div role="alert" className={`${styles.notice} ${styles.error}`}>{error}<button className={styles.small} onClick={() => { setError(''); reload(); }}>刷新会话</button></div> : null}
     {session ? <><header className={styles.conversationHeader}><div><span className={styles.eyebrow}>对话 · 当前分支</span><h2>{session.title}</h2></div><button className={styles.small} aria-haspopup="dialog" onClick={() => setManagementOpen(true)}>会话与分支</button></header>
-      {branchId ? <BranchWorkspace key={branchId} id={id} branchId={branchId} status={status} registry={registry} generationReady={generationReady} session={session} ledger={ledger} revision={revision} reload={reload} onBranch={next => { setBranchId(next); reload(); onChanged(); }} onAuto={async value => { await update({ summaryAutoEnabled: value }); reload(); }} onRevoked={() => deletedRef.current()} /> : null}
+      {branchId ? <BranchWorkspace key={branchId} id={id} branchId={branchId} status={status} registry={registry} generationReady={generationReady} session={session} ledger={ledger} revision={revision} initial={revision === 0 && workspace?.branch.id === branchId ? workspace : undefined} reload={reload} onBranch={next => { setBranchId(next); reload(); onChanged(); }} onAuto={async value => { await update({ summaryAutoEnabled: value }); reload(); }} onRevoked={() => deletedRef.current()} /> : null}
       {managementOpen ? <AssistantPanel title="会话与分支" eyebrow="CONVERSATION" close={() => setManagementOpen(false)}><div className={styles.inline}><button className="button" onClick={() => { setTitle(session.title); setDialog('rename'); }}>重命名</button><button className="button" onClick={reload}>刷新会话</button><button className="button" onClick={() => setDialog('delete')}>删除会话</button></div>
       <div className={styles.tools}><label className={styles.inline}>分支<select aria-label="分支" value={branchId || session.activeBranchId} disabled={busy} onChange={event => void switchBranch(event.target.value)}>{!branches.items.some(branch => branch.id === branchId) && branchId ? <option value={branchId}>当前分支</option> : null}{branches.items.map((branch, index) => <option key={branch.id} value={branch.id}>{branch.parentBranchId ? `编辑分支 ${index + 1}` : '原始分支'} · {branch.id.slice(0, 6)}</option>)}</select></label><LoadMore page={branches} label="更多分支" /><span className={styles.meta}>切换只读取历史，不发起生成。</span></div>
       <details className={`glass-panel ${styles.tools}`}><summary>导出与保存说明</summary><p>对话和原图保存在当前账号的私有记录中。默认导出当前分支；阶段标签是规则或用户分类，不是对实际作画行为的证明。导出文件不包含登录令牌或图片字节。</p><label className={styles.inline}><input type="checkbox" checked={exportHistory} onChange={event => setExportHistory(event.target.checked)} />包含历史分支</label><div className={styles.inline}><button className="button" onClick={() => void download('json')}>JSON导出</button><button className="button" onClick={() => void download('csv')}>CSV导出</button></div><p className={styles.meta}>超出服务端导出上限时会明确拒绝，不会悄悄截断。主动删除立即撤销应用访问；备份与上游已处理内容不承诺同步抹除。</p></details>
@@ -177,14 +249,16 @@ function SessionWorkspace({ id, status, registry, generationReady, ledger, onCha
     {dialog ? <Dialog title={dialog === 'delete' ? '删除会话' : '重命名会话'} close={() => setDialog(null)}><form onSubmit={event => void mutate(event)}>{error ? <p role="alert" className={styles.error}>{error}</p> : null}{dialog === 'delete' ? <p>删除「{session?.title}」后，对话、分支及私有图片立即不可访问。此操作不能从页面撤销。</p> : <label>会话名称<input autoFocus value={title} maxLength={160} required onChange={event => setTitle(event.target.value)} /></label>}<footer><button className="button" type="button" onClick={() => setDialog(null)}>返回</button><button className="button button-primary" disabled={busy}>{dialog === 'delete' ? '确认删除' : '保存名称'}</button></footer></form></Dialog> : null}
   </>;
 }
-function BranchWorkspace({ id, branchId, status, registry, generationReady, session, ledger, revision, reload, onBranch, onAuto, onRevoked }: { id: string; branchId: string; status: AssistantStatus; registry: Registry | null; generationReady: boolean; session: AssistantSession; ledger: OperationLedger; revision: number; reload: () => void; onBranch: (id: string) => void; onAuto: (value: boolean) => Promise<void>; onRevoked: () => void }) {
+function BranchWorkspace({ id, branchId, status, registry, generationReady, session, ledger, revision, initial, reload, onBranch, onAuto, onRevoked }: { id: string; branchId: string; status: AssistantStatus; registry: Registry | null; generationReady: boolean; session: AssistantSession; ledger: OperationLedger; revision: number; initial?: AssistantWorkspace; reload: () => void; onBranch: (id: string) => void; onAuto: (value: boolean) => Promise<void>; onRevoked: () => void }) {
   const { user } = useSession();
   const modelPreferenceKey = user ? `artlive:assistant-model:${user.id}:${id}` : null;
   const [error, setError] = useState(''); const access = useAssistantAccess(setError); const { request, report, token, sessionIdentity, isCurrentSession, signOutIfCurrent } = access;
   const revokedRef = useRef(onRevoked); revokedRef.current = onRevoked;
   const branchRef = useRef(onBranch); branchRef.current = onBranch;
   const [activityTick, setActivityTick] = useState(0);
-  useEffect(() => { if (!status.executionAvailable) return; const timer = setInterval(() => setActivityTick(value => value + 1), 2500); return () => clearInterval(timer); }, [status.executionAvailable]);
+  const lastActivityCheck = useRef(0);
+  const sessionVersion = useRef(session.version);
+  sessionVersion.current = session.version;
   const [selectedArtworks, setSelectedArtworks] = useState<ArtworkReference[]>([]);
   const [panel, setPanel] = useState<'history' | 'sources' | 'artworks' | 'tools' | null>(null);
   const [sourceRun, setSourceRun] = useState<string | null>(null);
@@ -193,15 +267,17 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const messageScroll = useRef<HTMLElement>(null);
   const followBottom = useRef(true);
   const priorScroll = useRef({ first: '', last: '', height: 0, top: 0 });
-  const [branch, setBranch] = useState<Branch | null>(null); const [text, setText] = useState(''); const [model, setModel] = useState(''); const [ragflow, setRagflow] = useState(false); const [webSearch, setWebSearch] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false); const composing = useRef(false); const [connection, setConnection] = useState('');
+  const [branch, setBranch] = useState<Branch | null>(initial?.branch ?? null); const [text, setText] = useState(''); const [model, setModel] = useState(''); const [ragflow, setRagflow] = useState(false); const [webSearch, setWebSearch] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false); const composing = useRef(false); const [connection, setConnection] = useState('');
   const [live, setLive] = useState<Run | null>(null); const [editing, setEditing] = useState<Message | null>(null); const [editText, setEditText] = useState(''); const [notice, setNotice] = useState(''); const [timelineOpen, setTimelineOpen] = useState(false); const [summaryOpen, setSummaryOpen] = useState(false);
   const chatScope = `CHAT_EXECUTION:${id}`;
   const [unconfirmedChat, setUnconfirmedChat] = useState(false);
   const [outgoing, setOutgoing] = useState<{ text: string; attachmentIds: string[]; inputMessageId?: string } | null>(null);
-  const draft = useAssistantAttachments(id, revision, ledger, access); const attachments = draft.attachments;
+  const [communityImportPending, setCommunityImportPending] = useState(false);
+  const draft = useAssistantAttachments(id, revision, ledger, access, initial?.draftAttachments); const attachments = draft.attachments;
   const [uploadingImage, setUploadingImage] = useState<{ name: string; file?: File } | null>(null);
-  const messages = usePage<Message>(`/sessions/${enc(id)}/messages/page?branchId=${enc(branchId)}`, access, row => row.id, revision, true);
-  const runs = usePage<Run>(status.executionAvailable ? `/sessions/${enc(id)}/runs/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision);
+  const messages = usePage<Message>(`/sessions/${enc(id)}/messages/page?branchId=${enc(branchId)}`, access, row => row.id, revision, true, false, true, { initialPage: initial?.messages });
+  const runDetails = useRunDetails(id, messages.items, status.executionAvailable, revision, access);
+  const runs = usePage<Run>(status.executionAvailable && panel === 'tools' ? `/sessions/${enc(id)}/runs/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision);
   const active = usePage<Run>(status.executionAvailable ? `/sessions/${enc(id)}/runs/page?activeOnly=true` : null, access, row => row.id, revision + activityTick, false, true);
   const summaries = usePage<Summary>(status.executionAvailable && summaryOpen ? `/sessions/${enc(id)}/summaries/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision, false, false, false);
   const timeline = usePage<Timeline>(status.executionAvailable && timelineOpen ? `/sessions/${enc(id)}/timeline/page?branchId=${enc(branchId)}` : null, access, row => row.messageId, revision, true);
@@ -229,7 +305,14 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     setModel(value);
     try { if (modelPreferenceKey) sessionStorage.setItem(modelPreferenceKey, value); } catch { /* Selection still applies in this view. */ }
   };
-  useEffect(() => { let alive = true; void request((token, signal) => assistantRequest<Branch>(`/sessions/${enc(id)}/branches/${enc(branchId)}`, token, signal)).then(value => { if (alive) setBranch(value); }).catch(error => { if (alive) report(error); }); return () => { alive = false; }; }, [id, branchId, revision, request, report]);
+  useEffect(() => {
+    if (initial) return;
+    const controller = new AbortController();
+    void request((token, signal) => assistantRequest<Branch>(`/sessions/${enc(id)}/branches/${enc(branchId)}`, token, signal), controller.signal)
+      .then(value => { if (!controller.signal.aborted) setBranch(value); })
+      .catch(error => { if (!controller.signal.aborted) report(error); });
+    return () => controller.abort();
+  }, [id, branchId, revision, request, report, initial]);
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -259,15 +342,36 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     return () => { alive = false; };
   }, [id, branchId, chatScope, ledger, request, report, reload, revision]);
   useEffect(() => {
-    if (!activityTick) return; let alive = true;
-    void request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal)).then(current => { if (alive && current.version !== session.version) reload(); }).catch(error => {
-      if (alive && error instanceof ApiError && [404, 410].includes(error.status)) revokedRef.current();
+    if (!activityTick || !status.executionAvailable) return;
+    const controller = new AbortController();
+    void request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal), controller.signal).then(current => {
+      if (!controller.signal.aborted && current.version !== sessionVersion.current) reload();
+    }).catch(error => {
+      if (!controller.signal.aborted && error instanceof ApiError && [403, 404, 410].includes(error.status)) revokedRef.current();
     });
-    return () => { alive = false; };
-  }, [activityTick, id, request, session.version, reload]);
+    return () => controller.abort();
+  }, [activityTick, id, request, reload, status.executionAvailable]);
   const running = live && !terminal(live.status) ? live : active.items.find(item => !terminal(item.status));
   const pendingChat = running?.kind === 'CHAT' ? running : active.items.find(item => item.kind === 'CHAT' && !terminal(item.status));
   const runningId = running?.id;
+  const activityLoading = useRef(active.loading);
+  activityLoading.current = active.loading;
+  useEffect(() => {
+    if (!status.executionAvailable) return;
+    const check = () => {
+      if (document.hidden || activityLoading.current || Date.now() - lastActivityCheck.current < 1000) return;
+      lastActivityCheck.current = Date.now();
+      setActivityTick(value => value + 1);
+    };
+    const timer = window.setInterval(check, runningId ? 2500 : 30_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [runningId, status.executionAvailable]);
   const speakReply = speech.read;
   useEffect(() => {
     if (!live || live.id !== readVoiceRun.current || !terminal(live.status)) return;
@@ -343,7 +447,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const submit = async (event?: React.FormEvent, dictatedText?: string) => {
     event?.preventDefault();
     const value = dictatedText ?? text;
-    if (!generationAvailable || (!value.trim() && !attachments.length) || !branch || !selectedModel || pendingChat || busyRef.current || messages.loading || messages.error || draft.loading || draft.error || draft.hasMore || attachments.length > 4 || (attachments.length > 0 && !selectedModel.capabilities.images)) return;
+    if (!generationAvailable || communityImportPending || (!value.trim() && !attachments.length) || !branch || !selectedModel || pendingChat || busyRef.current || messages.loading || messages.error || draft.loading || draft.error || draft.hasMore || attachments.length > 4 || (attachments.length > 0 && !selectedModel.capabilities.images)) return;
     const dictated = Boolean(value.trim()) && (dictatedText !== undefined || voiceInput);
     const sent = { text: value, attachmentIds: attachments.map(image => image.id) };
     const payload = command(sent.text, sent.attachmentIds, dictated);
@@ -401,8 +505,8 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     void upload(images[0]);
   };
   const cancel = async (run: Run) => act(async () => { const value = await request((token, signal) => assistantRequest<Run>(`/runs/${enc(run.id)}/cancel`, token, signal, 'POST')); setLive(value); reload(); });
-  const retry = async (run: Run) => act(async () => { requireGeneration(); if (!branch) return; const scope = `RETRY_EXECUTION:${id}:${run.id}`; const payload = { expectedVersion: branch.version, acknowledgePossiblePriorCharge: true }; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(run.id)}/retry`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); onBranch(result.run.branchId); setLive(result.run); reload(); });
-  const choose = async (run: Run, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; const scope = `CHAT_EXECUTION:${id}`; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(run.id)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
+  const retry = async (runId: string) => act(async () => { requireGeneration(); if (!branch) return; const scope = `RETRY_EXECUTION:${id}:${runId}`; const payload = { expectedVersion: branch.version, acknowledgePossiblePriorCharge: true }; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/retry`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); onBranch(result.run.branchId); setLive(result.run); reload(); });
+  const choose = async (runId: string, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; const scope = `CHAT_EXECUTION:${id}`; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
   const saveEdit = async (event: React.FormEvent) => { event.preventDefault(); await act(async () => { if (!editing || !branch) return; const payload = { branchId, expectedVersion: branch.version, text: editText }; const scope = `REVISE_MESSAGE:${id}:${editing.id}`; const key = await ledger.key(scope, payload); const next = await request((token, signal) => assistantRequest<Branch>(`/sessions/${enc(id)}/messages/${enc(editing.id)}/revisions`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setEditing(null); onBranch(next.id); }); };
   const editedHead = messages.items.find(message => message.id === branch?.headMessageId && message.role === 'USER' && message.supersedesId && !message.runId);
   const executeEdit = async () => act(async () => { requireGeneration(); if (!editedHead) return; const payload = command(editedHead.body, []); const scope = `EDITED_EXECUTION:${id}`; const result = await submitCommand(`/sessions/${enc(id)}/edited-runs`, payload, scope, 'EDITED_EXECUTION'); ledger.resolved(scope); setLive(result.run); reload(); });
@@ -439,7 +543,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   }, []);
   const showSources = (runId?: string) => { setSourceRun(runId || null); setPanel('sources'); };
 
-  return <div className={styles.branchWorkspace}>
+  return <AssistantAttachmentMedia><div className={styles.branchWorkspace}>
     <nav className={styles.drawerTabs} aria-label="对话辅助面板">
       <button className={styles.pill} aria-haspopup="dialog" onClick={() => setSummaryOpen(true)}>☷ <span>会话纪要</span></button>
       <button className={styles.pill} aria-haspopup="dialog" onClick={() => setPanel('history')}>↳ <span>输入历史</span></button>
@@ -452,6 +556,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     {notice ? <p role="status" className={styles.notice}>{notice}<button className={styles.small} onClick={() => setNotice('')} aria-label="收起提示">×</button></p> : null}
     <section ref={messageScroll} data-page-scroll tabIndex={0} aria-label="对话历史" className={styles.messages} onScroll={event => { const area = event.currentTarget; followBottom.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80; priorScroll.current = { ...priorScroll.current, height: area.scrollHeight, top: area.scrollTop }; }}>
       <div className={styles.messageColumn}>
+      {runDetails.failed ? <p role="alert">执行记录未能读取。<button type="button" className={styles.small} onClick={runDetails.retry}>重新读取执行记录</button></p> : null}
       <LoadMore page={messages} label="加载更早消息" />
       {messages.error ? <StatePanel compact kind="error" title="历史暂未读取成功" description="这不表示会话为空，已保存的消息和图片尚未核对。" actionLabel="重新读取历史" onAction={messages.retry} /> : messages.loading && !messages.items.length ? <LoadingSection label="正在读取历史" onRetry={messages.retry}><SkeletonRows lines={5} /></LoadingSection> : !messages.items.length && !outgoing ? <EmptyConversation /> : null}
       {messages.items.map(message => <article className={styles.message} data-role={message.role} data-testid="assistant-message" data-message-id={message.id} key={message.id}>
@@ -459,7 +564,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
         {message.role === 'ASSISTANT' ? <AssistantMarkdown imageIds={messages.items.find(item => item.id === message.parentMessageId && item.role === 'USER')?.attachmentIds || []}>{message.body}</AssistantMarkdown> : <p className={styles.body}>{message.body}</p>}
         {message.attachmentIds.map(image => <PrivateAttachment key={image} id={image} />)}
         <div className={styles.messageActions}>{message.role === 'USER' && status.executionAvailable ? <button disabled={busy || !!running} onClick={() => { setEditing(message); setEditText(message.body); }}>编辑为新分支</button> : null}{speech.readable && message.body ? <button onClick={() => speech.read(message.body)}>朗读消息</button> : null}{message.runId && message.role === 'ASSISTANT' ? <button onClick={() => showSources(message.runId!)}>查看本条来源</button> : null}{message.role === 'ASSISTANT' && message.state === 'COMPLETED' ? <CommunityShareReply text={message.body} className={styles.small} /> : null}</div>
-        {message.runId && message.role === 'ASSISTANT' && status.executionAvailable ? <RunDetails key={`${message.runId}:${revision}`} id={message.runId} known={runs.items.find(run => run.id === message.runId)} access={access} choose={choose} retry={retry} disabled={busy || !!pendingChat || !model || !generationAvailable} /> : null}
+        {message.runId && message.role === 'ASSISTANT' && status.executionAvailable ? <RunDetails key={`${message.runId}:${revision}`} id={message.runId} data={runDetails.details.get(message.runId)} legacy={runDetails.legacy} access={access} choose={choose} retry={retry} disabled={busy || !!pendingChat || !model || !generationAvailable} /> : null}
       </article>)}
       {outgoing && !messages.items.some(message => message.id === outgoing.inputMessageId) ? <article className={styles.message} data-role="USER" data-testid="outgoing-message">
         <header><strong>我</strong>{!outgoing.inputMessageId ? <span role="status">正在发送…</span> : null}</header>
@@ -471,7 +576,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       </div>
     </section>
     {status.executionAvailable ? <form className={styles.composer} onSubmit={event => void submit(event)} aria-label="发送消息">
-      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onImage={draft.upload} readImages={async () => {
+      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onPending={setCommunityImportPending} onImage={draft.upload} readImages={async () => {
         const page = await request((token, signal) => assistantPage<Attachment>(`/sessions/${enc(id)}/attachments/draft`, token, signal));
         if (page.hasMore) throw new Error('待发送附件仍有下一页，请先核对或移除图片后再导入。');
         return page.items;
@@ -495,7 +600,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
 </div>
       {selectedArtworks.length ? <button type="button" className={styles.selectionChip} onClick={() => setPanel('artworks')}>已选 {selectedArtworks.length} 幅平台作品 · 查看 / 调整</button> : null}
       <div className={styles.inputRow}><textarea ref={textareaRef} aria-label="消息" rows={1} value={text} maxLength={32000} placeholder="聊聊你的画题…" onPaste={pasteImage} onChange={event => { setText(event.target.value); if (!event.target.value.trim()) setVoiceInput(false); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.keyCode !== 229) { event.preventDefault(); void submit(); } }} />
-      {running ? <button type="button" className={styles.sendButton} disabled={busy} onClick={() => void cancel(pendingChat || running)} aria-label="取消生成">停止</button> : <button type="submit" className={styles.sendButton} disabled={busy || !generationAvailable || !model || !branch || messages.loading || !!messages.error || draft.loading || !!draft.error || draft.hasMore || attachments.length > 4 || (!text.trim() && !attachments.length) || (!!attachments.length && !selectedModel?.capabilities.images)} aria-label="发送消息">发送 <span aria-hidden>↑</span></button>}
+      {running ? <button type="button" className={styles.sendButton} disabled={busy} onClick={() => void cancel(pendingChat || running)} aria-label="取消生成">停止</button> : <button type="submit" className={styles.sendButton} disabled={busy || communityImportPending || !generationAvailable || !model || !branch || messages.loading || !!messages.error || draft.loading || !!draft.error || draft.hasMore || attachments.length > 4 || (!text.trim() && !attachments.length) || (!!attachments.length && !selectedModel?.capabilities.images)} aria-label="发送消息">发送 <span aria-hidden>↑</span></button>}
       </div>
       <div className={styles.composerActions}>
         <AssistantModelPicker registry={registry} value={model} onChange={chooseModel} disabled={busy || !generationReady} />
@@ -546,11 +651,11 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
         </article>)}
         {!timeline.error && !timeline.loading && !timeline.items.length ? <p>当前分支暂无创作记录。</p> : null}
       </details>
-      <details className={`glass-panel ${styles.tools}`}><summary>执行状态与恢复</summary><p>刷新与重连只读取同一任务。结果不确定时不会自动重新执行；明确重试使用该执行的原模型与配置，是新的尝试；上一次仍可能产生费用。</p>{runs.items.map(run => <article key={run.id}><p>{run.kind} · {stateLabel(run.status)} · 尝试 {run.attempt} · {run.modelKey}</p>{run.errorCode ? <p>{run.errorCode}</p> : null}{['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(run.status) ? <button className="button" disabled={busy || !!running || !generationAvailable} onClick={() => void retry(run)}>明确重试</button> : null}</article>)}<LoadMore page={runs} label="更多执行记录" /></details>
+      <details className={`glass-panel ${styles.tools}`}><summary>执行状态与恢复</summary><p>刷新与重连只读取同一任务。结果不确定时不会自动重新执行；明确重试使用该执行的原模型与配置，是新的尝试；上一次仍可能产生费用。</p>{runs.items.map(run => <article key={run.id}><p>{run.kind} · {stateLabel(run.status)} · 尝试 {run.attempt} · {run.modelKey}</p>{run.errorCode ? <p>{run.errorCode}</p> : null}{['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(run.status) ? <button className="button" disabled={busy || !!running || !generationAvailable} onClick={() => void retry(run.id)}>明确重试</button> : null}</article>)}<LoadMore page={runs} label="更多执行记录" /></details>
 
     </AssistantPanel> : null}
     {editing ? <Dialog title="编辑消息并保留原分支" close={() => setEditing(null)}><form onSubmit={event => void saveEdit(event)}>{error ? <p role="alert" className={styles.error}>{error}</p> : null}<label>新的消息内容<textarea autoFocus aria-label="新的消息内容" required value={editText} maxLength={32000} onChange={event => setEditText(event.target.value)} /></label><p>保存只创建历史分支，不自动生成回复。</p><footer><button type="button" className="button" onClick={() => setEditing(null)}>返回</button><button className="button button-primary" disabled={busy}>保存为新分支</button></footer></form></Dialog> : null}
-  </div>;
+  </div></AssistantAttachmentMedia>;
 }
 
 function SourceRecord({ message, question, turn, access, expanded, onToggle, available }: { message: Message; question: string; turn: number; access: Access; expanded: boolean; onToggle: (value: boolean) => void; available: boolean }) {
@@ -594,16 +699,38 @@ function SourceGroup({ title, subtitle, citations, empty }: { title: string; sub
   </section>;
 }
 
-function RunDetails({ id, known, access, choose, retry, disabled }: { id: string; known?: Run; access: Access; choose: (run: Run, card: string, option: string) => Promise<void>; retry: (run: Run) => Promise<void>; disabled: boolean }) {
-  const [data, setData] = useState<{ run: Run; choices: Choice[] } | null>(null); const [error, setError] = useState(''); const [attempt, setAttempt] = useState(0); const { request, report } = access;
-  useEffect(() => { let alive = true; void request(async (token, signal) => { const [run, choices] = await Promise.all([known ? Promise.resolve(known) : assistantRequest<Run>(`/runs/${enc(id)}`, token, signal), assistantRequest<Choice[]>(`/runs/${enc(id)}/choices`, token, signal)]); return { run, choices }; }).then(value => { if (alive) setData(value); }).catch(error => { if (alive && !isAbortError(error)) { setError('执行记录或选择卡未能读取。'); report(error); } }); return () => { alive = false; }; }, [id, known, request, report, attempt]);
-  if (error) return <p>{error}<button className={styles.small} onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新读取执行记录</button></p>;
-  if (!data) return <LoadingStatus label="正在读取执行记录" />;
+type RunActions = { choose: (runId: string, card: string, option: string) => Promise<void>; retry: (runId: string) => Promise<void>; disabled: boolean };
+function RunDetails({ id, data, legacy, access, ...actions }: RunActions & { id: string; data?: RunDetailsRecord | null; legacy: boolean; access: Access }) {
+  if (legacy) return <LegacyRunDetails id={id} access={access} {...actions} />;
+  return data ? <RunDetailsContent data={data} {...actions} /> : null;
+}
+function LegacyRunDetails({ id, access, ...actions }: RunActions & { id: string; access: Access }) {
+  const { element, near } = useNearViewport<HTMLDivElement>();
+  const [data, setData] = useState<RunDetailsRecord | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { request } = access;
+  useEffect(() => {
+    if (!near) return;
+    const controller = new AbortController();
+    void request(async (token, signal) => {
+      const [run, choices] = await Promise.all([assistantRequest<Run>(`/runs/${enc(id)}`, token, signal), assistantRequest<Choice[]>(`/runs/${enc(id)}/choices`, token, signal)]);
+      return { ...run, choices };
+    }, controller.signal).then(value => {
+      if (!controller.signal.aborted) setData(value);
+    }).catch(error => {
+      if (!controller.signal.aborted && !isAbortError(error)) setError(true);
+    });
+    return () => controller.abort();
+  }, [id, near, request, attempt]);
+  return <div ref={element} style={{ minHeight: 16 }}>{error ? <p>执行记录或选择卡未能读取。<button className={styles.small} onClick={() => { setError(false); setAttempt(value => value + 1); }}>重新读取执行记录</button></p> : data ? <RunDetailsContent data={data} {...actions} /> : null}</div>;
+}
+function RunDetailsContent({ data, choose, retry, disabled }: RunActions & { data: RunDetailsRecord }) {
   return <>
-    <p className={styles.meta}>模型 {data.run.modelKey} · 尝试 {data.run.attempt}</p>
-    {artworkRunFailureNotice(data.run.errorCode) ? <p className={styles.notice} role="alert">{artworkRunFailureNotice(data.run.errorCode)}</p> : null}
-    {data.choices.map(card => <section key={card.id} className={styles.choices} data-testid="choice-card"><h4>{card.title}</h4><p className={styles.meta}>选择卡使用当前模型继续对话，不附加输入框中的图片或重新检索。</p><div className={styles.inline}>{card.options.map(option => <button key={option.id} className="button" disabled={disabled} onClick={() => void choose(data.run, card.id, option.id)}>{option.label}</button>)}</div></section>)}
-    {['FAILED', 'INTERRUPTED', 'CANCELLED'].includes(data.run.status) ? <div className={styles.notice}><p>{stateLabel(data.run.status)}。已保存的部分回复仍保留；明确重试使用原模型，可能产生新的费用。</p><button className="button" disabled={disabled} onClick={() => void retry(data.run)}>明确重试</button></div> : null}
+    <p className={styles.meta}>模型 {data.modelKey} · 尝试 {data.attempt}</p>
+    {artworkRunFailureNotice(data.errorCode) ? <p className={styles.notice} role="alert">{artworkRunFailureNotice(data.errorCode)}</p> : null}
+    {data.choices.map(card => <section key={card.id} className={styles.choices} data-testid="choice-card"><h4>{card.title}</h4><p className={styles.meta}>选择卡使用当前模型继续对话，不附加输入框中的图片或重新检索。</p><div className={styles.inline}>{card.options.map(option => <button key={option.id} className="button" disabled={disabled} onClick={() => void choose(data.id, card.id, option.id)}>{option.label}</button>)}</div></section>)}
+    {['FAILED', 'INTERRUPTED', 'CANCELLED'].includes(data.status) ? <div className={styles.notice}><p>{stateLabel(data.status)}。已保存的部分回复仍保留；明确重试使用原模型，可能产生新的费用。</p><button className="button" disabled={disabled} onClick={() => void retry(data.id)}>明确重试</button></div> : null}
   </>;
 }
 function CitationView({ citation }: { citation: Citation }) {

@@ -1,5 +1,6 @@
 // Run only against a loopback Next preview. Every API response is isolated and synthetic.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {newState,responseFor,id,png} from './fixtures/assistant-ui-runtime.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
@@ -16,10 +17,30 @@ async function scenario(name,fn,options={}) {
  const state=newState(options),record={name};result.cases.push(record);
  const context=await browser.newContext({viewport:{width:options.mobile?390:1440,height:options.height||1000},serviceWorkers:'block',reducedMotion:'reduce'});
  await context.addInitScript(web=>{if(location.origin===web)localStorage.setItem('artlive.session.token.v1','ISOLATED_ASSISTANT_NOT_A_JWT');},web);
+ if(options.communityImport){
+  state.attachment.sha256=createHash('sha256').update(png).digest('hex');
+  await context.addInitScript(({postId,imageId})=>sessionStorage.setItem('artlive.community.handoff.v1:900001',JSON.stringify({
+   actorId:'900001',savedAt:Date.now(),handoff:{target:'assistant',title:'隔离社区作品',text:'请点评这幅隔离作品。',postId,imageIds:[imageId]},
+  })),{postId:id(91),imageId:id(92)});
+ }
  if(options.speech)await context.addInitScript(()=>{window.SpeechRecognition=class {start(){setTimeout(()=>{this.onresult?.({results:[[{transcript:'语音转写待编辑'}]]});this.onend?.();},20);}abort(){this.onend?.();}};});
  if(options.completeVoice)await context.addInitScript(()=>{window.spokenReplies=[];window.speechSynthesis.speak=utterance=>window.spokenReplies.push(utterance.text);});
  await context.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url()),method=req.method();
+  if(options.communityImport&&u.origin===web&&u.pathname===`/api/community/posts/${id(91)}`){
+   const contentUrl=`/api/community/media/${id(92)}`;
+   return route.fulfill({json:{id:id(91),content:'隔离作品',createdAt:'2026-10-25T06:30:00Z',author:{id:'fixture',displayName:'隔离作者'},
+    likeCount:0,commentCount:0,liked:false,favorited:false,galleryReference:null,images:[{id:id(92),filename:'隔离.png',mimeType:'image/png',
+     bytes:png.length,width:1,height:1,sha256:state.attachment.sha256,contentUrl,previewUrl:contentUrl+'?variant=preview'}]}});
+  }
+  if(options.communityImport&&u.origin===web&&u.pathname===`/api/community/media/${id(92)}`){
+   state.communityMediaReads=(state.communityMediaReads||0)+1;
+   if(state.communityMediaReads===1){
+    await state.communityImageGate;
+    return route.fulfill({status:503,json:{message:'隔离图片读取失败'}});
+   }
+   return route.fulfill({status:200,contentType:'image/png',body:png});
+  }
   if(u.origin===api){
    if(method==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':web,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'authorization,content-type'}});
    const response=responseFor(state,method,u,req.postData()?.startsWith('{')?req.postDataJSON():null);
@@ -49,6 +70,55 @@ async function scenario(name,fn,options={}) {
  finally {record.writes=state.writes;record.requests=state.requests.map(({method,path,query})=>({method,path,query}));await context.close();await writeFile(`${out}/BROWSER_RESULT.json`,JSON.stringify(result,null,2));console.log(`${record.status} ${name}${record.error?' '+record.error.split('\n')[0]:''}`);}
 }
 try {
+ await scenario('history-execution-details-read-once-in-batch',async({page,state})=>{
+  await page.getByTestId('choice-card').last().waitFor();
+  assert.equal(await page.getByTestId('choice-card').count(),2);
+  const batches=state.requests.filter(request=>request.path.endsWith('/run-details'));
+  assert.equal(batches.length,1);
+  assert.equal(new URLSearchParams(batches[0].query).get('runIds'),[id(110),id(112)].join(','));
+  assert(!state.requests.some(request=>/\/runs\/[^/]+(?:\/choices)?$/.test(request.path)&&!request.path.endsWith('/page')));
+  const activeReads=()=>state.requests.filter(request=>request.query.includes('activeOnly=true')).length;
+  const initial=activeReads();
+  await sleep(3000);
+  assert.equal(activeReads(),initial,'An idle conversation skips the former 2.5s polling tick');
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await until(()=>activeReads()===initial+1,'Refocusing checks for new activity');
+ },{workspace:true,choices:true});
+ await scenario('legacy-execution-details-load-when-visible',async({page,state})=>{
+  await page.getByTestId('choice-card').last().waitFor();
+  assert(state.requests.some(request=>request.path.endsWith('/run-details')));
+  assert(state.requests.some(request=>request.path.endsWith('/choices')));
+ },{legacyRunDetails:true,choices:true});
+ await scenario('private-history-images-wait-for-viewport-and-share-download',async({page,state})=>{
+  await page.getByTestId(`attachment-${id(80)}`).last().getByRole('img').first().waitFor();
+  const contentReads=attachmentId=>state.requests.filter(request=>request.path.endsWith(`/attachments/${attachmentId}/content`)).length;
+  assert.equal(contentReads(id(80)),1);
+  assert.equal(contentReads(id(81)),0);
+  const history=page.getByRole('region',{name:'对话历史'});
+  await history.evaluate(element=>{element.scrollTop=0;});
+  await page.getByTestId(`attachment-${id(81)}`).getByRole('img').first().waitFor();
+  assert.equal(contentReads(id(81)),1);
+ },{workspace:true,historyImages:true});
+ await scenario('community-import-keeps-edits-and-blocks-partial-send',async({page,state})=>{
+  let releaseImage;
+  state.communityImageGate=new Promise(resolve=>{releaseImage=resolve;});
+  const draft=page.getByRole('textbox',{name:'消息',exact:true});
+  const send=page.getByRole('button',{name:'发送消息',exact:true});
+  await page.getByRole('button',{name:'导入作品与问题',exact:true}).click();
+  try {
+   await page.getByText(/正在准备图片/).waitFor();
+   assert((await draft.inputValue()).includes('请点评这幅隔离作品。'));
+   assert(await send.isDisabled());
+   await draft.fill('保留我在图片加载期间的编辑。');
+  } finally { releaseImage(); }
+  await page.getByText('隔离图片读取失败',{exact:true}).waitFor();
+  assert(await send.isDisabled());
+  await page.getByRole('button',{name:'导入作品与问题',exact:true}).click();
+  await page.getByRole('region',{name:'社区作品导入'}).waitFor({state:'detached'});
+  await until(()=>send.isEnabled(),'Sending becomes available after the attachment is confirmed');
+  assert.equal(await draft.inputValue(),'保留我在图片加载期间的编辑。');
+  assert.equal(state.attachments.length,1);
+ },{workspace:true,communityImport:true});
  await scenario('assistant-shell-before-status',async({page,state})=>{
   await page.getByRole('heading',{name:'落笔之前，一起想想'}).waitFor();
   await until(()=>state.requests.some(request=>request.path.endsWith('/assistant/status')),'Assistant status request started');
@@ -204,7 +274,10 @@ try {
   await page.reload({waitUntil:'networkidle'});
   const reply=page.getByTestId('assistant-message').filter({hasText:'古树与岁月'});
   const crop=reply.getByRole('img',{name:'古树（原图局部）',exact:true});
+  const figures=reply.getByTestId(`attachment-${id(80)}`);
+  await figures.first().scrollIntoViewIfNeeded();
   await crop.waitFor();
+  await figures.last().scrollIntoViewIfNeeded();
   await reply.getByRole('img',{name:'飞鸟（原图局部）',exact:true}).waitFor();
   await reply.scrollIntoViewIfNeeded();
   assert.doesNotMatch(await reply.innerText(),/assistant-crop|assistant-choices|"options"/);

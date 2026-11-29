@@ -28,12 +28,17 @@ export function responseFor(s,method,u,body) {
  if(p==='/api/user/profile')return json({success:true,data:{id:s.otherAccount?900002:900001,username:'isolated-assistant',fullName:s.otherAccount?'隔离账号乙':'隔离测试',email:'fixture@example.invalid',createdAt:null,updatedAt:null}});
  if(p==='/api/v1/me/favorites')return json({items:[],page:0,size:12,totalElements:0,totalPages:0,first:true,last:true,hasNext:false});
  const a='/api/v1/assistant';
- if(p===a+'/status')return s.unavailable?json({message:'隔离：助手暂不可用'},503):json({enabled:true,stage:'S2',executionAvailable:!s.historyOnly,generationAvailable:!s.suspended&&!s.historyOnly,generationState:s.suspended?'ASSISTANT_GENERATION_SUSPENDED':'AVAILABLE',automaticSummaryAvailable:true,summaryTurnThreshold:5,summaryIdleSeconds:90,maxSummaryPerHour:2});
+ if(p===a+'/status')return s.unavailable?json({message:'隔离：助手暂不可用'},503):json({enabled:true,stage:'S2',executionAvailable:!s.historyOnly,generationAvailable:!s.suspended&&!s.historyOnly,generationState:s.suspended?'ASSISTANT_GENERATION_SUSPENDED':'AVAILABLE',automaticSummaryAvailable:true,summaryTurnThreshold:5,summaryIdleSeconds:90,maxSummaryPerHour:2},200,s.statusDelay||0);
  if(p===a+'/models')return json({models:[model('fixture-vision','视觉对话模型'),model('fixture-text','文字对话模型',false),model('fixture-off','暂不可用模型',true,false)],retrieval:{state:'NOT_CONFIGURED'},webSearch:{state:'AVAILABLE'},configSha256:'0'.repeat(64)});
  if(p===a+'/sessions/page')return json(pageOf(s.otherAccount?[]:[s.session]));
  if(p===a+'/sessions/'+id(1)) {
   if(s.otherAccount)return json({message:'不属于当前账号'},404);
   if(method==='PATCH'){Object.assign(s.session,body,{version:s.session.version+1});return json(s.session);}
+  if(q.get('includeWorkspace')==='true'&&s.workspace){
+   if(s.failWorkspace)return json({message:'隔离：工作区读取失败'},503);
+   const branch=s.branches.find(branch=>branch.id===s.session.activeBranchId);
+   return json({session:s.session,branch,messages:pageOf(s.messages[branch.id],s.paginate?'older':null),draftAttachments:pageOf(s.attachments)});
+  }
   return json(s.session);
  }
  if(p.endsWith('/branches/page'))return json(pageOf(s.branches));

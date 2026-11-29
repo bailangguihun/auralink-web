@@ -41,7 +41,7 @@ async function scenario(name,fn,options={}) {
  const close=async()=>{await page.keyboard.press('Escape');await until(()=>page.locator('dialog:modal').count().then(n=>n===0),'Dialog dismissed');};
  const noOverflow=async()=>{const x=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,height:innerHeight,body:document.documentElement.scrollHeight}));assert(x.scroll<=x.width,JSON.stringify(x));assert(x.body<=x.height+2,JSON.stringify(x));};
  try {
-  await page.goto(web+'/assistant'+(options.noSelection?'':`?session=${id(1)}`),{waitUntil:options.active?'domcontentloaded':'networkidle'});
+  await page.goto(web+'/assistant'+(options.noSelection?'':`?session=${id(1)}`),{waitUntil:options.active||options.statusDelay?'domcontentloaded':'networkidle'});
   if(!options.unavailable&&!options.noSelection)await page.getByRole('heading',{name:state.session.title,exact:true}).waitFor();
   await fn({page,state,record,context,shot,dialog,open,close,noOverflow});
   assert.equal(result.pageErrors.filter(e=>e.case===name).length,0,'No runtime errors');assert.equal(state.unknown.length,0,JSON.stringify(state.unknown));record.status='PASS';await shot();
@@ -49,6 +49,41 @@ async function scenario(name,fn,options={}) {
  finally {record.writes=state.writes;record.requests=state.requests.map(({method,path,query})=>({method,path,query}));await context.close();await writeFile(`${out}/BROWSER_RESULT.json`,JSON.stringify(result,null,2));console.log(`${record.status} ${name}${record.error?' '+record.error.split('\n')[0]:''}`);}
 }
 try {
+ await scenario('assistant-shell-before-status',async({page,state})=>{
+  await page.getByRole('heading',{name:'落笔之前，一起想想'}).waitFor();
+  await until(()=>state.requests.some(request=>request.path.endsWith('/assistant/status')),'Assistant status request started');
+  await page.locator('.route-content[data-route-phase="ready"]').waitFor();
+  assert.equal(await page.locator('.route-content').evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert(await page.getByRole('button',{name:'开始新的对话',exact:true}).isDisabled());
+  assert(!state.requests.some(request=>request.path.endsWith('/sessions/page')));
+  await page.getByTestId('assistant-session').waitFor();
+  assert(await page.getByRole('button',{name:'开始新的对话',exact:true}).isEnabled());
+ },{noSelection:true,statusDelay:1800});
+ await scenario('workspace-bundle-and-independent-session-refresh',async({page,state,dialog,open})=>{
+  await page.getByTestId('assistant-message').first().waitFor();
+  await page.getByTestId(`attachment-${id(80)}`).waitFor();
+  assert.equal(state.requests.filter(request=>request.query.includes('includeWorkspace=true')).length,1);
+  assert(!state.requests.some(request=>/\/(messages\/page|attachments\/draft|branches\/(page|[^/]+))$/.test(request.path)));
+  await page.getByRole('button',{name:'加载更早消息',exact:true}).click();
+  await page.getByText('更早的真实用户输入（隔离记录）',{exact:true}).waitFor();
+  const sessionReads=state.requests.filter(request=>request.path.endsWith('/sessions/page')).length;
+  const statusReads=state.requests.filter(request=>request.path.endsWith('/assistant/status')).length;
+  const modelReads=state.requests.filter(request=>request.path.endsWith('/assistant/models')).length;
+  await open('会话与分支');
+  await dialog('会话与分支').getByRole('button',{name:'重命名',exact:true}).click();
+  await dialog('重命名会话').getByRole('textbox').fill('重命名后的会话');
+  await dialog('重命名会话').getByRole('button',{name:'保存名称',exact:true}).click();
+  await page.getByRole('heading',{name:'重命名后的会话',exact:true}).waitFor();
+  await until(()=>state.requests.filter(request=>request.path.endsWith('/sessions/page')).length===sessionReads+1,'Session list refreshed');
+  assert.equal(state.requests.filter(request=>request.path.endsWith('/assistant/status')).length,statusReads);
+  assert.equal(state.requests.filter(request=>request.path.endsWith('/assistant/models')).length,modelReads);
+ },{workspace:true,draft:true,paginate:true});
+ await scenario('workspace-bundle-falls-back-to-independent-reads',async({page,state})=>{
+  await page.getByTestId('assistant-message').first().waitFor();
+  assert(state.requests.some(request=>request.query.includes('includeWorkspace=true')));
+  assert(state.requests.some(request=>request.path.endsWith('/messages/page')));
+  assert(state.requests.some(request=>request.path.endsWith('/attachments/draft')));
+ },{workspace:true,failWorkspace:true});
  await scenario('desktop-reference-states',async({page,state,shot,dialog,open,close,noOverflow})=>{
   await noOverflow();assert(await page.getByRole('textbox',{name:'消息',exact:true}).isVisible());
   await page.getByRole('region',{name:'对话历史'}).evaluate(el=>el.scrollTop=0);await shot('conversation');

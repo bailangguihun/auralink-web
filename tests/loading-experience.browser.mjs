@@ -42,7 +42,9 @@ try {
  for(const mobile of [false,true])for(const route of ['gallery','knowledge','studio','assistant','me'])await scenario(`${mobile?'mobile':'desktop'}-${route}`,async({page,state,record,go,shot,noOverflow})=>{
   state.delays={'/api/user/profile':400,'/api/v1/paintings':1900,'/api/v1/paintings/daily':1100,'/api/v1/knowledge/painting-statistics':1800,'/api/v1/workflow/node-types':1700,'/api/v1/me/workflows':2600,'/api/v1/me/creations':2100,'/api/v1/assistant/status':1300,'/api/v1/me/favorites/paintings':1800};
   await go('/'+route+(route==='assistant'?`?session=${id(1)}`:''));await page.locator('.paper-skeleton').first().waitFor({state:'attached'});
-  await page.waitForFunction(opacity=>{const element=document.querySelector('.route-content');return element&&getComputedStyle(element).opacity===opacity;},['gallery','knowledge'].includes(route)?'1':'0');await noOverflow();await shot('loading');
+  if(route==='assistant')await page.locator('.route-content[data-route-phase="ready"] [data-progressive-route]').waitFor();
+  else await page.waitForFunction(opacity=>{const element=document.querySelector('.route-content');return element&&getComputedStyle(element).opacity===opacity;},['gallery','knowledge'].includes(route)?'1':'0');
+  await noOverflow();await shot('loading');
   record.loadingGeometry=await page.evaluate(()=>Object.fromEntries(['.page-header','.gallery-filters','.daily-media','.knowledge-tabs'].flatMap(selector=>{const el=[...document.querySelectorAll(selector)].find(node=>node.getBoundingClientRect().height>0);if(!el)return [];const b=el.getBoundingClientRect();return [[selector,{x:b.x,y:b.y,width:b.width,height:b.height}]];})));
   assert(mobile ? await page.getByRole('button',{name:'打开导航'}).isVisible() : await page.getByRole('navigation',{name:'主导航'}).isVisible());
   if(route==='studio')assert(await page.getByRole('button',{name:'执行流程',exact:true,includeHidden:true}).isDisabled());

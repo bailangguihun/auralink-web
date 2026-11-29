@@ -10,13 +10,14 @@ type PendingUpload = { scope: string; state: 'unconfirmed' | 'uploading'; id?: s
 type Access = ReturnType<typeof useAssistantAccess>;
 const enc = encodeURIComponent;
 /** Server-authoritative session drafts. Cleanup revokes browser resources elsewhere; it never deletes uploads. */
-export function useAssistantAttachments(id: string, revision: number, ledger: OperationLedger, access: Access) {
+export function useAssistantAttachments(id: string, revision: number, ledger: OperationLedger, access: Access, initialPage?: Page<Attachment>) {
   const { request } = access;
-  const [page, setPage] = useState<Page<Attachment>>({ items: [], nextCursor: null, hasMore: false });
+  const [initialDraft] = useState(() => initialPage && !ledger.entries().some(([scope]) => scope.startsWith(`UPLOAD_ATTACHMENT:${id}:`)) ? initialPage : undefined);
+  const [page, setPage] = useState<Page<Attachment>>(() => initialDraft ?? { items: [], nextCursor: null, hasMore: false });
   const [localFiles, setLocalFiles] = useState<ReadonlyMap<string, File>>(() => new Map());
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [storageRevision, setStorageRevision] = useState(0);
-  const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(!initialDraft); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const epoch = useRef(0); const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const resolve = useCallback((key: string) => request((token, signal) => assistantRequest<UploadResolution>('/requests/resolve', token, signal, 'POST', { operation: 'UPLOAD_ATTACHMENT', requestKey: key, sessionId: id })), [id, request]);
@@ -51,7 +52,7 @@ export function useAssistantAttachments(id: string, revision: number, ledger: Op
     finally { if (alive.current && current === epoch.current) { setLoading(false); setStorageRevision(value => value + 1); } }
     return reconciled;
   }, [id, ledger, resolve, request]);
-  useEffect(() => { void load(); }, [load, revision]);
+  useEffect(() => { if (revision !== 0 || !initialDraft) void load(); }, [load, revision, initialDraft]);
   const upload = async (file: File) => {
     if (page.items.length >= 4 || page.hasMore) throw new Error('当前已有至少四张待发送图片，请先发送或移除后再添加。');
     const digest = await assistantImageFingerprint(file); const scope = `UPLOAD_ATTACHMENT:${id}:${digest}`;

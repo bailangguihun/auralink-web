@@ -25,6 +25,7 @@ export type Choice = { runId: string; sourceMessageId: string; id: string; title
 export type Summary = { id: string; branch_id: string; current_run_id: string; body: string; status: string; model_id: string; stale: boolean; usage: Record<string, unknown> };
 export type Timeline = { messageId: string; role: string; state: string; body: string; classification: string; classificationSource: string; classificationVersion: number; classifierVersion: string; runs: Run[]; createdAt: AssistantTimestamp; inputMode?: 'text' | 'image' | 'voice' | 'voice+image' | null };
 export type Page<T> = { items: T[]; nextCursor: string | null; hasMore: boolean };
+export type AssistantWorkspace = { session: AssistantSession; branch: Branch; messages: Page<Message>; draftAttachments: Page<Attachment> };
 export const terminal = (state: string) => ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(state);
 export const stateLabel = (state: string) => ({ QUEUED: '排队中', EXECUTING: '生成中', COMPLETED: '已完成', FAILED: '失败', CANCELLED: '已取消', INTERRUPTED: '结果不确定／已中断', ACCEPTED: '已保存' }[state] || state);
 export const retrievalLabel = (state: unknown) => typeof state === 'string' ? ({ DISABLED: '未启用', NOT_CONFIGURED: '未配置', AVAILABLE: '可用', EMPTY: '无结果', FORBIDDEN: '无权限', TIMEOUT: '超时', UNAVAILABLE: '暂不可用' }[state] || state) : '未知';
@@ -61,6 +62,21 @@ export function validateAssistantResponse(path: string, value: unknown): void {
     if (new Set(row.items.map(item => object(item).artworkId)).size !== row.items.length) fail();
   }
   else if (/^\/artworks\/[^/]+$/.test(address)) artwork(value);
+  else if (/^\/sessions\/[^/]+\?includeWorkspace=true$/.test(path)) {
+    const row = object(value);
+    const bundled = 'session' in row;
+    const session = bundled ? object(row.session) : row;
+    const id = address.split('/').at(-1);
+    if (!uuid(session.id) || session.id !== id || !uuid(session.activeBranchId) || typeof session.title !== 'string' || !Number.isSafeInteger(session.version)) fail();
+    if (!bundled) return;
+    const branch = object(row.branch);
+    if (branch.id !== session.activeBranchId || branch.sessionId !== id || !Number.isSafeInteger(branch.version)) fail();
+    validateAssistantResponse(address + '/messages/page', row.messages);
+    validateAssistantResponse(address + '/attachments/draft', row.draftAttachments);
+    for (const page of [row.messages, row.draftAttachments]) {
+      if (parsePage<unknown>(page).items.some(item => object(item).sessionId !== id)) fail();
+    }
+  }
   else if (/\/page$/.test(address)) {
     const page = parsePage<unknown>(value);
     if (address.includes('/messages/')) page.items.forEach(message);

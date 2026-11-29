@@ -22,6 +22,7 @@ export const webSearchAvailable = (registry: Registry | null) => registry?.webSe
 export const assistantRetrievalRequest = (registry: Registry | null, artworks: boolean, ragflow: boolean, web: boolean = false) => ({ artworks, ragflow: ragflowAvailable(registry) && ragflow, web: webSearchAvailable(registry) && web });
 export type Citation = { id: string; ordinal: number; sourceType: 'PLATFORM_ARTWORK' | 'RAGFLOW_DOCUMENT' | 'WEB_RESULT'; sourceId: string; sourceVersion: string; projectionVersion: string; provenance: Record<string, unknown>; excerpt: string; excerptSha256: string };
 export type Choice = { runId: string; sourceMessageId: string; id: string; title: string; options: { id: string; label: string; text: string }[] };
+export type RunDetails = Pick<Run, 'id' | 'modelKey' | 'attempt' | 'status' | 'errorCode'> & { choices: Choice[] };
 export type Summary = { id: string; branch_id: string; current_run_id: string; body: string; status: string; model_id: string; stale: boolean; usage: Record<string, unknown> };
 export type Timeline = { messageId: string; role: string; state: string; body: string; classification: string; classificationSource: string; classificationVersion: number; classifierVersion: string; runs: Run[]; createdAt: AssistantTimestamp; inputMode?: 'text' | 'image' | 'voice' | 'voice+image' | null };
 export type Page<T> = { items: T[]; nextCursor: string | null; hasMore: boolean };
@@ -43,7 +44,8 @@ export function validateAssistantResponse(path: string, value: unknown): void {
   const fail = () => { throw new Error('Assistant 返回的数据不符合当前接口，请重新读取；没有重新发起生成。'); };
   const object = (item: unknown): Record<string, unknown> => { if (!item || typeof item !== 'object' || Array.isArray(item)) return fail(); return item as Record<string, unknown>; };
   const uuid = (item: unknown) => typeof item === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item);
-  const run = (item: unknown) => { const row = object(item); if (!uuid(row.id) || !uuid(row.sessionId) || !uuid(row.branchId) || typeof row.checkpoint !== 'string' || !Number.isSafeInteger(row.sequence) || typeof row.status !== 'string' || !['QUEUED', 'EXECUTING', 'COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(row.status)) fail(); };
+  const runState = (item: unknown) => typeof item === 'string' && (terminal(item) || item === 'QUEUED' || item === 'EXECUTING');
+  const run = (item: unknown) => { const row = object(item); if (!uuid(row.id) || !uuid(row.sessionId) || !uuid(row.branchId) || typeof row.checkpoint !== 'string' || !Number.isSafeInteger(row.sequence) || !runState(row.status)) fail(); };
   const message = (item: unknown) => { const row = object(item); if (!uuid(row.id) || typeof row.body !== 'string' || !Array.isArray(row.attachmentIds) || !row.attachmentIds.every(uuid)) fail(); };
   const artwork = (item: unknown) => {
     const row = object(item);
@@ -62,6 +64,26 @@ export function validateAssistantResponse(path: string, value: unknown): void {
     if (new Set(row.items.map(item => object(item).artworkId)).size !== row.items.length) fail();
   }
   else if (/^\/artworks\/[^/]+$/.test(address)) artwork(value);
+  else if (/^\/sessions\/[^/]+\/run-details$/.test(address)) {
+    if (!Array.isArray(value) || value.length > 50) return fail();
+    const requested = new Set(new URLSearchParams(path.split('?')[1]).get('runIds')?.split(','));
+    const seen = new Set<unknown>();
+    for (const item of value) {
+      const row = object(item);
+      if (typeof row.id !== 'string' || !uuid(row.id) || !requested.has(row.id) || seen.has(row.id)
+        || typeof row.modelKey !== 'string' || !Number.isSafeInteger(row.attempt) || !runState(row.status)
+        || (row.errorCode !== null && typeof row.errorCode !== 'string') || !Array.isArray(row.choices)) return fail();
+      seen.add(row.id);
+      for (const card of row.choices) {
+        const choice = object(card);
+        if (choice.runId !== row.id || !uuid(choice.sourceMessageId) || typeof choice.id !== 'string' || typeof choice.title !== 'string' || !Array.isArray(choice.options)) return fail();
+        for (const option of choice.options) {
+          const entry = object(option);
+          if (typeof entry.id !== 'string' || typeof entry.label !== 'string' || typeof entry.text !== 'string') return fail();
+        }
+      }
+    }
+  }
   else if (/^\/sessions\/[^/]+\?includeWorkspace=true$/.test(path)) {
     const row = object(value);
     const bundled = 'session' in row;

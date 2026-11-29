@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useSession } from '@/components/session-provider';
 import { LoadingSection, LoadingStatus, SkeletonRows, PendingIndicator } from '@/components/loading';
 import { ConversationLoading } from './assistant-loading';
@@ -8,19 +9,19 @@ import { StatePanel } from '@/components/state-panel';
 import { ApiError, isAbortError } from '@/lib/api';
 import { assistantPage, assistantRequest, exportAssistant, OperationLedger } from '@/lib/assistant-api';
 import type { Attachment } from '@/lib/assistant-contracts';
-import type { AssistantWorkspace } from '@/lib/assistant-contracts';
+import type { AssistantWorkspace, RunDetails as RunDetailsRecord } from '@/lib/assistant-contracts';
 import { terminal, stateLabel, stageLabels, mergeItems, ragflowAvailable, webSearchAvailable, assistantRetrievalRequest, assistantGenerationAvailable, assistantGenerationNotice, type AssistantStatus, type AssistantSession, type Branch, type Message, type Run, type Registry, type Citation, type Choice, type Summary, type Timeline, type Page, type ArtworkReference, assistantDate, platformCitationFields } from '@/lib/assistant-contracts';
 import { subscribeAssistant } from '@/lib/assistant-stream';
 import { useAssistantAccess } from './use-assistant-access';
 import { useAssistantAttachments } from './use-assistant-attachments';
 import { assistantImageAccept, assistantImageFile, isAssistantImageInput } from '@/lib/assistant-image-input';
-import { PrivateAttachment, UploadingAttachment } from './private-attachment';
+import { AssistantAttachmentMedia, PrivateAttachment, UploadingAttachment } from './private-attachment';
 import { AssistantStorage } from './assistant-storage';
 import { useBrowserSpeech } from './use-browser-speech';
-import { ArtworkSelection } from './artwork-selection';
 import { selectedArtworkReferences, reconcileRejectedArtworkSubmission, artworkRunFailureNotice } from '@/lib/assistant-artworks';
 import { AssistantPanel, AssistantModelPicker } from './assistant-panels';
-import { AssistantMarkdown } from './assistant-markdown';
+import { useRunDetails } from './use-run-details';
+import { useNearViewport } from './use-near-viewport';
 import { CommunityAssistantBanner, CommunityAssistantImport, CommunityShareReply } from '@/components/community/community-assistant-bridge';
 import { assistantMarkdownLink, assistantVisibleMarkdown, assertAssistantSources } from '@/lib/assistant-presentation';
 import { readCache } from '@/lib/read-cache';
@@ -30,6 +31,12 @@ const inputModeLabel = { text: '文字', image: '图片', voice: '语音转写',
 const empty = <T,>(): Page<T> => ({ items: [], nextCursor: null, hasMore: false });
 const sessionListCacheKey = 'assistant:sessions:page';
 const sessionListCacheTtlMs = 15_000;
+const AssistantMarkdown = dynamic(() => import('./assistant-markdown').then(module => module.AssistantMarkdown), {
+  loading: () => <LoadingStatus label="正在准备消息正文" />,
+});
+const ArtworkSelection = dynamic(() => import('./artwork-selection').then(module => module.ArtworkSelection), {
+  loading: () => <LoadingStatus label="正在准备作品选择" />,
+});
 type Access = ReturnType<typeof useAssistantAccess>;
 function usePage<T>(path: string | null, access: Access, id: (row: T) => string, revision = 0, prepend = false, keepItems = false, reportErrors = true, { initialPage, cacheKey }: { initialPage?: Page<T>; cacheKey?: string } = {}) {
   const [retry, setRetry] = useState(0);
@@ -249,7 +256,9 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const revokedRef = useRef(onRevoked); revokedRef.current = onRevoked;
   const branchRef = useRef(onBranch); branchRef.current = onBranch;
   const [activityTick, setActivityTick] = useState(0);
-  useEffect(() => { if (!status.executionAvailable) return; const timer = setInterval(() => setActivityTick(value => value + 1), 2500); return () => clearInterval(timer); }, [status.executionAvailable]);
+  const lastActivityCheck = useRef(0);
+  const sessionVersion = useRef(session.version);
+  sessionVersion.current = session.version;
   const [selectedArtworks, setSelectedArtworks] = useState<ArtworkReference[]>([]);
   const [panel, setPanel] = useState<'history' | 'sources' | 'artworks' | 'tools' | null>(null);
   const [sourceRun, setSourceRun] = useState<string | null>(null);
@@ -263,10 +272,12 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const chatScope = `CHAT_EXECUTION:${id}`;
   const [unconfirmedChat, setUnconfirmedChat] = useState(false);
   const [outgoing, setOutgoing] = useState<{ text: string; attachmentIds: string[]; inputMessageId?: string } | null>(null);
+  const [communityImportPending, setCommunityImportPending] = useState(false);
   const draft = useAssistantAttachments(id, revision, ledger, access, initial?.draftAttachments); const attachments = draft.attachments;
   const [uploadingImage, setUploadingImage] = useState<{ name: string; file?: File } | null>(null);
   const messages = usePage<Message>(`/sessions/${enc(id)}/messages/page?branchId=${enc(branchId)}`, access, row => row.id, revision, true, false, true, { initialPage: initial?.messages });
-  const runs = usePage<Run>(status.executionAvailable ? `/sessions/${enc(id)}/runs/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision);
+  const runDetails = useRunDetails(id, messages.items, status.executionAvailable, revision, access);
+  const runs = usePage<Run>(status.executionAvailable && panel === 'tools' ? `/sessions/${enc(id)}/runs/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision);
   const active = usePage<Run>(status.executionAvailable ? `/sessions/${enc(id)}/runs/page?activeOnly=true` : null, access, row => row.id, revision + activityTick, false, true);
   const summaries = usePage<Summary>(status.executionAvailable && summaryOpen ? `/sessions/${enc(id)}/summaries/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision, false, false, false);
   const timeline = usePage<Timeline>(status.executionAvailable && timelineOpen ? `/sessions/${enc(id)}/timeline/page?branchId=${enc(branchId)}` : null, access, row => row.messageId, revision, true);
@@ -331,15 +342,36 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     return () => { alive = false; };
   }, [id, branchId, chatScope, ledger, request, report, reload, revision]);
   useEffect(() => {
-    if (!activityTick) return; let alive = true;
-    void request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal)).then(current => { if (alive && current.version !== session.version) reload(); }).catch(error => {
-      if (alive && error instanceof ApiError && [404, 410].includes(error.status)) revokedRef.current();
+    if (!activityTick || !status.executionAvailable) return;
+    const controller = new AbortController();
+    void request((token, signal) => assistantRequest<AssistantSession>(`/sessions/${enc(id)}`, token, signal), controller.signal).then(current => {
+      if (!controller.signal.aborted && current.version !== sessionVersion.current) reload();
+    }).catch(error => {
+      if (!controller.signal.aborted && error instanceof ApiError && [403, 404, 410].includes(error.status)) revokedRef.current();
     });
-    return () => { alive = false; };
-  }, [activityTick, id, request, session.version, reload]);
+    return () => controller.abort();
+  }, [activityTick, id, request, reload, status.executionAvailable]);
   const running = live && !terminal(live.status) ? live : active.items.find(item => !terminal(item.status));
   const pendingChat = running?.kind === 'CHAT' ? running : active.items.find(item => item.kind === 'CHAT' && !terminal(item.status));
   const runningId = running?.id;
+  const activityLoading = useRef(active.loading);
+  activityLoading.current = active.loading;
+  useEffect(() => {
+    if (!status.executionAvailable) return;
+    const check = () => {
+      if (document.hidden || activityLoading.current || Date.now() - lastActivityCheck.current < 1000) return;
+      lastActivityCheck.current = Date.now();
+      setActivityTick(value => value + 1);
+    };
+    const timer = window.setInterval(check, runningId ? 2500 : 30_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [runningId, status.executionAvailable]);
   const speakReply = speech.read;
   useEffect(() => {
     if (!live || live.id !== readVoiceRun.current || !terminal(live.status)) return;
@@ -415,7 +447,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const submit = async (event?: React.FormEvent, dictatedText?: string) => {
     event?.preventDefault();
     const value = dictatedText ?? text;
-    if (!generationAvailable || (!value.trim() && !attachments.length) || !branch || !selectedModel || pendingChat || busyRef.current || messages.loading || messages.error || draft.loading || draft.error || draft.hasMore || attachments.length > 4 || (attachments.length > 0 && !selectedModel.capabilities.images)) return;
+    if (!generationAvailable || communityImportPending || (!value.trim() && !attachments.length) || !branch || !selectedModel || pendingChat || busyRef.current || messages.loading || messages.error || draft.loading || draft.error || draft.hasMore || attachments.length > 4 || (attachments.length > 0 && !selectedModel.capabilities.images)) return;
     const dictated = Boolean(value.trim()) && (dictatedText !== undefined || voiceInput);
     const sent = { text: value, attachmentIds: attachments.map(image => image.id) };
     const payload = command(sent.text, sent.attachmentIds, dictated);
@@ -473,8 +505,8 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     void upload(images[0]);
   };
   const cancel = async (run: Run) => act(async () => { const value = await request((token, signal) => assistantRequest<Run>(`/runs/${enc(run.id)}/cancel`, token, signal, 'POST')); setLive(value); reload(); });
-  const retry = async (run: Run) => act(async () => { requireGeneration(); if (!branch) return; const scope = `RETRY_EXECUTION:${id}:${run.id}`; const payload = { expectedVersion: branch.version, acknowledgePossiblePriorCharge: true }; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(run.id)}/retry`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); onBranch(result.run.branchId); setLive(result.run); reload(); });
-  const choose = async (run: Run, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; const scope = `CHAT_EXECUTION:${id}`; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(run.id)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
+  const retry = async (runId: string) => act(async () => { requireGeneration(); if (!branch) return; const scope = `RETRY_EXECUTION:${id}:${runId}`; const payload = { expectedVersion: branch.version, acknowledgePossiblePriorCharge: true }; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/retry`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); onBranch(result.run.branchId); setLive(result.run); reload(); });
+  const choose = async (runId: string, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; const scope = `CHAT_EXECUTION:${id}`; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
   const saveEdit = async (event: React.FormEvent) => { event.preventDefault(); await act(async () => { if (!editing || !branch) return; const payload = { branchId, expectedVersion: branch.version, text: editText }; const scope = `REVISE_MESSAGE:${id}:${editing.id}`; const key = await ledger.key(scope, payload); const next = await request((token, signal) => assistantRequest<Branch>(`/sessions/${enc(id)}/messages/${enc(editing.id)}/revisions`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setEditing(null); onBranch(next.id); }); };
   const editedHead = messages.items.find(message => message.id === branch?.headMessageId && message.role === 'USER' && message.supersedesId && !message.runId);
   const executeEdit = async () => act(async () => { requireGeneration(); if (!editedHead) return; const payload = command(editedHead.body, []); const scope = `EDITED_EXECUTION:${id}`; const result = await submitCommand(`/sessions/${enc(id)}/edited-runs`, payload, scope, 'EDITED_EXECUTION'); ledger.resolved(scope); setLive(result.run); reload(); });
@@ -511,7 +543,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   }, []);
   const showSources = (runId?: string) => { setSourceRun(runId || null); setPanel('sources'); };
 
-  return <div className={styles.branchWorkspace}>
+  return <AssistantAttachmentMedia><div className={styles.branchWorkspace}>
     <nav className={styles.drawerTabs} aria-label="对话辅助面板">
       <button className={styles.pill} aria-haspopup="dialog" onClick={() => setSummaryOpen(true)}>☷ <span>会话纪要</span></button>
       <button className={styles.pill} aria-haspopup="dialog" onClick={() => setPanel('history')}>↳ <span>输入历史</span></button>
@@ -524,6 +556,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     {notice ? <p role="status" className={styles.notice}>{notice}<button className={styles.small} onClick={() => setNotice('')} aria-label="收起提示">×</button></p> : null}
     <section ref={messageScroll} data-page-scroll tabIndex={0} aria-label="对话历史" className={styles.messages} onScroll={event => { const area = event.currentTarget; followBottom.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80; priorScroll.current = { ...priorScroll.current, height: area.scrollHeight, top: area.scrollTop }; }}>
       <div className={styles.messageColumn}>
+      {runDetails.failed ? <p role="alert">执行记录未能读取。<button type="button" className={styles.small} onClick={runDetails.retry}>重新读取执行记录</button></p> : null}
       <LoadMore page={messages} label="加载更早消息" />
       {messages.error ? <StatePanel compact kind="error" title="历史暂未读取成功" description="这不表示会话为空，已保存的消息和图片尚未核对。" actionLabel="重新读取历史" onAction={messages.retry} /> : messages.loading && !messages.items.length ? <LoadingSection label="正在读取历史" onRetry={messages.retry}><SkeletonRows lines={5} /></LoadingSection> : !messages.items.length && !outgoing ? <EmptyConversation /> : null}
       {messages.items.map(message => <article className={styles.message} data-role={message.role} data-testid="assistant-message" data-message-id={message.id} key={message.id}>
@@ -531,7 +564,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
         {message.role === 'ASSISTANT' ? <AssistantMarkdown imageIds={messages.items.find(item => item.id === message.parentMessageId && item.role === 'USER')?.attachmentIds || []}>{message.body}</AssistantMarkdown> : <p className={styles.body}>{message.body}</p>}
         {message.attachmentIds.map(image => <PrivateAttachment key={image} id={image} />)}
         <div className={styles.messageActions}>{message.role === 'USER' && status.executionAvailable ? <button disabled={busy || !!running} onClick={() => { setEditing(message); setEditText(message.body); }}>编辑为新分支</button> : null}{speech.readable && message.body ? <button onClick={() => speech.read(message.body)}>朗读消息</button> : null}{message.runId && message.role === 'ASSISTANT' ? <button onClick={() => showSources(message.runId!)}>查看本条来源</button> : null}{message.role === 'ASSISTANT' && message.state === 'COMPLETED' ? <CommunityShareReply text={message.body} className={styles.small} /> : null}</div>
-        {message.runId && message.role === 'ASSISTANT' && status.executionAvailable ? <RunDetails key={`${message.runId}:${revision}`} id={message.runId} known={runs.items.find(run => run.id === message.runId)} access={access} choose={choose} retry={retry} disabled={busy || !!pendingChat || !model || !generationAvailable} /> : null}
+        {message.runId && message.role === 'ASSISTANT' && status.executionAvailable ? <RunDetails key={`${message.runId}:${revision}`} id={message.runId} data={runDetails.details.get(message.runId)} legacy={runDetails.legacy} access={access} choose={choose} retry={retry} disabled={busy || !!pendingChat || !model || !generationAvailable} /> : null}
       </article>)}
       {outgoing && !messages.items.some(message => message.id === outgoing.inputMessageId) ? <article className={styles.message} data-role="USER" data-testid="outgoing-message">
         <header><strong>我</strong>{!outgoing.inputMessageId ? <span role="status">正在发送…</span> : null}</header>
@@ -543,7 +576,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       </div>
     </section>
     {status.executionAvailable ? <form className={styles.composer} onSubmit={event => void submit(event)} aria-label="发送消息">
-      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onImage={draft.upload} readImages={async () => {
+      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onPending={setCommunityImportPending} onImage={draft.upload} readImages={async () => {
         const page = await request((token, signal) => assistantPage<Attachment>(`/sessions/${enc(id)}/attachments/draft`, token, signal));
         if (page.hasMore) throw new Error('待发送附件仍有下一页，请先核对或移除图片后再导入。');
         return page.items;
@@ -567,7 +600,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
 </div>
       {selectedArtworks.length ? <button type="button" className={styles.selectionChip} onClick={() => setPanel('artworks')}>已选 {selectedArtworks.length} 幅平台作品 · 查看 / 调整</button> : null}
       <div className={styles.inputRow}><textarea ref={textareaRef} aria-label="消息" rows={1} value={text} maxLength={32000} placeholder="聊聊你的画题…" onPaste={pasteImage} onChange={event => { setText(event.target.value); if (!event.target.value.trim()) setVoiceInput(false); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.keyCode !== 229) { event.preventDefault(); void submit(); } }} />
-      {running ? <button type="button" className={styles.sendButton} disabled={busy} onClick={() => void cancel(pendingChat || running)} aria-label="取消生成">停止</button> : <button type="submit" className={styles.sendButton} disabled={busy || !generationAvailable || !model || !branch || messages.loading || !!messages.error || draft.loading || !!draft.error || draft.hasMore || attachments.length > 4 || (!text.trim() && !attachments.length) || (!!attachments.length && !selectedModel?.capabilities.images)} aria-label="发送消息">发送 <span aria-hidden>↑</span></button>}
+      {running ? <button type="button" className={styles.sendButton} disabled={busy} onClick={() => void cancel(pendingChat || running)} aria-label="取消生成">停止</button> : <button type="submit" className={styles.sendButton} disabled={busy || communityImportPending || !generationAvailable || !model || !branch || messages.loading || !!messages.error || draft.loading || !!draft.error || draft.hasMore || attachments.length > 4 || (!text.trim() && !attachments.length) || (!!attachments.length && !selectedModel?.capabilities.images)} aria-label="发送消息">发送 <span aria-hidden>↑</span></button>}
       </div>
       <div className={styles.composerActions}>
         <AssistantModelPicker registry={registry} value={model} onChange={chooseModel} disabled={busy || !generationReady} />
@@ -618,11 +651,11 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
         </article>)}
         {!timeline.error && !timeline.loading && !timeline.items.length ? <p>当前分支暂无创作记录。</p> : null}
       </details>
-      <details className={`glass-panel ${styles.tools}`}><summary>执行状态与恢复</summary><p>刷新与重连只读取同一任务。结果不确定时不会自动重新执行；明确重试使用该执行的原模型与配置，是新的尝试；上一次仍可能产生费用。</p>{runs.items.map(run => <article key={run.id}><p>{run.kind} · {stateLabel(run.status)} · 尝试 {run.attempt} · {run.modelKey}</p>{run.errorCode ? <p>{run.errorCode}</p> : null}{['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(run.status) ? <button className="button" disabled={busy || !!running || !generationAvailable} onClick={() => void retry(run)}>明确重试</button> : null}</article>)}<LoadMore page={runs} label="更多执行记录" /></details>
+      <details className={`glass-panel ${styles.tools}`}><summary>执行状态与恢复</summary><p>刷新与重连只读取同一任务。结果不确定时不会自动重新执行；明确重试使用该执行的原模型与配置，是新的尝试；上一次仍可能产生费用。</p>{runs.items.map(run => <article key={run.id}><p>{run.kind} · {stateLabel(run.status)} · 尝试 {run.attempt} · {run.modelKey}</p>{run.errorCode ? <p>{run.errorCode}</p> : null}{['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(run.status) ? <button className="button" disabled={busy || !!running || !generationAvailable} onClick={() => void retry(run.id)}>明确重试</button> : null}</article>)}<LoadMore page={runs} label="更多执行记录" /></details>
 
     </AssistantPanel> : null}
     {editing ? <Dialog title="编辑消息并保留原分支" close={() => setEditing(null)}><form onSubmit={event => void saveEdit(event)}>{error ? <p role="alert" className={styles.error}>{error}</p> : null}<label>新的消息内容<textarea autoFocus aria-label="新的消息内容" required value={editText} maxLength={32000} onChange={event => setEditText(event.target.value)} /></label><p>保存只创建历史分支，不自动生成回复。</p><footer><button type="button" className="button" onClick={() => setEditing(null)}>返回</button><button className="button button-primary" disabled={busy}>保存为新分支</button></footer></form></Dialog> : null}
-  </div>;
+  </div></AssistantAttachmentMedia>;
 }
 
 function SourceRecord({ message, question, turn, access, expanded, onToggle, available }: { message: Message; question: string; turn: number; access: Access; expanded: boolean; onToggle: (value: boolean) => void; available: boolean }) {
@@ -666,16 +699,38 @@ function SourceGroup({ title, subtitle, citations, empty }: { title: string; sub
   </section>;
 }
 
-function RunDetails({ id, known, access, choose, retry, disabled }: { id: string; known?: Run; access: Access; choose: (run: Run, card: string, option: string) => Promise<void>; retry: (run: Run) => Promise<void>; disabled: boolean }) {
-  const [data, setData] = useState<{ run: Run; choices: Choice[] } | null>(null); const [error, setError] = useState(''); const [attempt, setAttempt] = useState(0); const { request, report } = access;
-  useEffect(() => { let alive = true; void request(async (token, signal) => { const [run, choices] = await Promise.all([known ? Promise.resolve(known) : assistantRequest<Run>(`/runs/${enc(id)}`, token, signal), assistantRequest<Choice[]>(`/runs/${enc(id)}/choices`, token, signal)]); return { run, choices }; }).then(value => { if (alive) setData(value); }).catch(error => { if (alive && !isAbortError(error)) { setError('执行记录或选择卡未能读取。'); report(error); } }); return () => { alive = false; }; }, [id, known, request, report, attempt]);
-  if (error) return <p>{error}<button className={styles.small} onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新读取执行记录</button></p>;
-  if (!data) return <LoadingStatus label="正在读取执行记录" />;
+type RunActions = { choose: (runId: string, card: string, option: string) => Promise<void>; retry: (runId: string) => Promise<void>; disabled: boolean };
+function RunDetails({ id, data, legacy, access, ...actions }: RunActions & { id: string; data?: RunDetailsRecord | null; legacy: boolean; access: Access }) {
+  if (legacy) return <LegacyRunDetails id={id} access={access} {...actions} />;
+  return data ? <RunDetailsContent data={data} {...actions} /> : null;
+}
+function LegacyRunDetails({ id, access, ...actions }: RunActions & { id: string; access: Access }) {
+  const { element, near } = useNearViewport<HTMLDivElement>();
+  const [data, setData] = useState<RunDetailsRecord | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { request } = access;
+  useEffect(() => {
+    if (!near) return;
+    const controller = new AbortController();
+    void request(async (token, signal) => {
+      const [run, choices] = await Promise.all([assistantRequest<Run>(`/runs/${enc(id)}`, token, signal), assistantRequest<Choice[]>(`/runs/${enc(id)}/choices`, token, signal)]);
+      return { ...run, choices };
+    }, controller.signal).then(value => {
+      if (!controller.signal.aborted) setData(value);
+    }).catch(error => {
+      if (!controller.signal.aborted && !isAbortError(error)) setError(true);
+    });
+    return () => controller.abort();
+  }, [id, near, request, attempt]);
+  return <div ref={element} style={{ minHeight: 16 }}>{error ? <p>执行记录或选择卡未能读取。<button className={styles.small} onClick={() => { setError(false); setAttempt(value => value + 1); }}>重新读取执行记录</button></p> : data ? <RunDetailsContent data={data} {...actions} /> : null}</div>;
+}
+function RunDetailsContent({ data, choose, retry, disabled }: RunActions & { data: RunDetailsRecord }) {
   return <>
-    <p className={styles.meta}>模型 {data.run.modelKey} · 尝试 {data.run.attempt}</p>
-    {artworkRunFailureNotice(data.run.errorCode) ? <p className={styles.notice} role="alert">{artworkRunFailureNotice(data.run.errorCode)}</p> : null}
-    {data.choices.map(card => <section key={card.id} className={styles.choices} data-testid="choice-card"><h4>{card.title}</h4><p className={styles.meta}>选择卡使用当前模型继续对话，不附加输入框中的图片或重新检索。</p><div className={styles.inline}>{card.options.map(option => <button key={option.id} className="button" disabled={disabled} onClick={() => void choose(data.run, card.id, option.id)}>{option.label}</button>)}</div></section>)}
-    {['FAILED', 'INTERRUPTED', 'CANCELLED'].includes(data.run.status) ? <div className={styles.notice}><p>{stateLabel(data.run.status)}。已保存的部分回复仍保留；明确重试使用原模型，可能产生新的费用。</p><button className="button" disabled={disabled} onClick={() => void retry(data.run)}>明确重试</button></div> : null}
+    <p className={styles.meta}>模型 {data.modelKey} · 尝试 {data.attempt}</p>
+    {artworkRunFailureNotice(data.errorCode) ? <p className={styles.notice} role="alert">{artworkRunFailureNotice(data.errorCode)}</p> : null}
+    {data.choices.map(card => <section key={card.id} className={styles.choices} data-testid="choice-card"><h4>{card.title}</h4><p className={styles.meta}>选择卡使用当前模型继续对话，不附加输入框中的图片或重新检索。</p><div className={styles.inline}>{card.options.map(option => <button key={option.id} className="button" disabled={disabled} onClick={() => void choose(data.id, card.id, option.id)}>{option.label}</button>)}</div></section>)}
+    {['FAILED', 'INTERRUPTED', 'CANCELLED'].includes(data.status) ? <div className={styles.notice}><p>{stateLabel(data.status)}。已保存的部分回复仍保留；明确重试使用原模型，可能产生新的费用。</p><button className="button" disabled={disabled} onClick={() => void retry(data.id)}>明确重试</button></div> : null}
   </>;
 }
 function CitationView({ citation }: { citation: Citation }) {

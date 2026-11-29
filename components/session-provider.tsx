@@ -40,6 +40,7 @@ function profileFromAuth(auth: AuthResponse): UserProfile {
     id: auth.userId,
     username: auth.username,
     fullName: auth.fullName,
+    ...(auth.role ? { role: auth.role } : {}),
     email: "",
     createdAt: null,
     updatedAt: null,

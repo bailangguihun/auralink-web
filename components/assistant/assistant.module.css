@@ -6,6 +6,8 @@
 .attachment { margin:10px 0; max-width:360px; }
 .attachment img { display:block; width:auto; max-width:100%; height:auto; max-height:300px; object-fit:contain; border-radius:8px; }
 .attachment figcaption { font-size:.8rem; overflow-wrap:anywhere; margin:6px 0; }
+.uploadProgress { display:flex; align-items:center; gap:6px; font-size:11px; font-variant-numeric:tabular-nums; }
+.uploadProgress progress { flex:1; min-width:0; height:8px; accent-color:var(--accent-strong); }
 .tools { padding:18px 22px; margin:14px 0; }
 .tools summary { min-height:42px; padding:8px 0; font-weight:600; }
 .tools h3 { font-size:1.05rem; }

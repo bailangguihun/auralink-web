@@ -16,6 +16,8 @@ import { CommunityPageLoading } from "@/components/community/community-loading";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  if (pathname === "/admin") return <ProtectedRoute>{children}</ProtectedRoute>;
+
   const home = pathname === "/";
   const content = <>{children}{!home ? <><SiteFooter /><BackToTop /></> : null}</>;
   const fallback = pathname === "/knowledge" ? <KnowledgeLoading />

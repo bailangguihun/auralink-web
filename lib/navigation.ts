@@ -3,7 +3,7 @@ export function safeReturnPath(value: string | undefined): string {
   return value;
 }
 
-const PROTECTED_ROUTES = ["/knowledge", "/studio", "/community", "/assistant", "/me", "/account"];
+const PROTECTED_ROUTES = ["/knowledge", "/studio", "/community", "/assistant", "/me", "/account", "/admin"];
 
 export function requiresAuthentication(href: string): boolean {
   const pathname = href.split(/[?#]/, 1)[0];

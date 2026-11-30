@@ -168,13 +168,46 @@ function parseCreationResponse<T>(
 type RequestOptions = RequestInit & {
   token?: string | null;
   legacyEnvelope?: boolean;
+  onUploadProgress?: (percent: number | null) => void;
 };
+
+function uploadWithProgress(url: string, method: string, headers: Headers, body: FormData, signal: AbortSignal | null | undefined, onProgress: (percent: number | null) => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const abortError = () => new DOMException('Upload aborted', 'AbortError');
+    if (signal?.aborted) { reject(abortError()); return; }
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(99, Math.floor(event.loaded / event.total * 100)));
+      }
+    };
+    xhr.upload.onload = () => onProgress(100);
+    xhr.onload = () => resolve(new Response([204, 205, 304].includes(xhr.status) ? null : xhr.responseText, {
+      status: xhr.status,
+      headers: { 'content-type': xhr.getResponseHeader('content-type') || '' },
+    }));
+    xhr.onerror = () => reject(new Error('Upload connection failed'));
+    xhr.onabort = () => reject(abortError());
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+    xhr.open(method, url);
+    headers.forEach((value, name) => xhr.setRequestHeader(name, value));
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      onProgress(null);
+      xhr.send(body);
+    } catch (error) {
+      signal?.removeEventListener('abort', abort);
+      reject(error);
+    }
+  });
+}
 
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { token, legacyEnvelope = false, headers, ...init } = options;
+  const { token, legacyEnvelope = false, headers, onUploadProgress, ...init } = options;
   const requestHeaders = new Headers(headers);
   requestHeaders.set("Accept", "application/json");
   if (token) requestHeaders.set("Authorization", `Bearer ${token}`);
@@ -184,10 +217,10 @@ export async function apiRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers: requestHeaders,
-    });
+    const url = `${API_BASE_URL}${path}`;
+    response = onUploadProgress && init.body instanceof FormData
+      ? await uploadWithProgress(url, init.method || 'POST', requestHeaders, init.body, init.signal, onUploadProgress)
+      : await fetch(url, { ...init, headers: requestHeaders });
   } catch (error) {
     if (isAbortError(error)) throw error;
     throw new ApiError(

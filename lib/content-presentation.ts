@@ -97,7 +97,10 @@ export function startPresentation(root: HTMLElement, options: Options = {}): Pre
     if (options.ready?.() === false || document.fonts.status === "loading") return;
     const scopes = [...new Set(regions.flatMap(presentationRoots))]; scopes.forEach(observe);
     if (options.page && !root.querySelector("main, [data-navigation-page]")) return;
-    if (scopes.some(scope => Array.from(scope.querySelectorAll<HTMLElement>(pendingSelector)).some(participating))) { stableFrames = 0; return; }
+    // A progressive page exposes its shell while its own panels remain busy.
+    const blocksReveal = (element: HTMLElement) => participating(element)
+      && (kind !== "route" || !element.closest("[data-progressive-route]"));
+    if (scopes.some(scope => Array.from(scope.querySelectorAll<HTMLElement>(pendingSelector)).some(blocksReveal))) { stableFrames = 0; return; }
     let pendingImages = false;
     for (const scope of scopes) for (const image of scope.querySelectorAll<HTMLImageElement>("img")) {
       // Images with reserved layout can load after their controls are exposed.

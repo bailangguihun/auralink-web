@@ -18,7 +18,7 @@ export function AssistantAttachmentMedia({ children }: { children: ReactNode }) 
   const [reads] = useState(() => new Map<string, MediaRead>());
   return <AttachmentReads.Provider value={reads}>{children}</AttachmentReads.Provider>;
 }
-export function UploadingAttachment({ name, file }: { name: string; file?: File }) {
+export function UploadingAttachment({ name, file, percent }: { name: string; file?: File; percent?: number | null }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     if (!file) return;
@@ -26,9 +26,14 @@ export function UploadingAttachment({ name, file }: { name: string; file?: File 
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
+  const status = percent === undefined ? '正在准备图片…' : percent === 100 ? '已传输，等待服务器确认…' : '上传中…';
   return <figure className={styles.attachment}>
     {url ? <img src={url} alt={name} /> : null}
-    <figcaption>{name} · <span role="status">{file ? '上传中…' : '正在准备图片…'}</span></figcaption>
+    <figcaption>{name} · <span role="status">{status}</span></figcaption>
+    {percent !== undefined ? <div className={styles.uploadProgress}>
+      <progress aria-label={`${name} 上传进度`} max={100} value={percent ?? undefined} />
+      {percent !== null ? <span aria-hidden="true">{percent}%</span> : null}
+    </div> : null}
   </figure>;
 }
 

@@ -53,7 +53,7 @@ export function useAssistantAttachments(id: string, revision: number, ledger: Op
     return reconciled;
   }, [id, ledger, resolve, request]);
   useEffect(() => { if (revision !== 0 || !initialDraft) void load(); }, [load, revision, initialDraft]);
-  const upload = async (file: File) => {
+  const upload = async (file: File, onProgress: (percent: number | null) => void) => {
     if (page.items.length >= 4 || page.hasMore) throw new Error('当前已有至少四张待发送图片，请先发送或移除后再添加。');
     const digest = await assistantImageFingerprint(file); const scope = `UPLOAD_ATTACHMENT:${id}:${digest}`;
     const prior = ledger.entries().find(([name]) => name === scope)?.[1];
@@ -68,7 +68,7 @@ export function useAssistantAttachments(id: string, revision: number, ledger: Op
     }
     const requestKey = await ledger.key(scope, { digest, filename: file.name }); const form = new FormData(); form.set('file', file);
     try {
-      const attachment = await request((token, signal) => assistantRequest<Attachment>(`/sessions/${enc(id)}/attachments?requestKey=${enc(requestKey)}`, token, signal, 'POST', form));
+      const attachment = await request((token, signal) => assistantRequest<Attachment>(`/sessions/${enc(id)}/attachments?requestKey=${enc(requestKey)}`, token, signal, 'POST', form, onProgress));
       if (attachment?.sessionId !== id || attachment.status !== 'READY' || !attachment.id || !attachment.contentUrl) {
         throw new Error('上传回执缺少已确认的图片信息。');
       }

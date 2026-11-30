@@ -2,8 +2,8 @@ import { apiRequest, toApiError } from './api.ts';
 import { API_BASE_URL } from './config.ts';
 import { parsePage, validateAssistantResponse, type Page } from './assistant-contracts.ts';
 const base = '/api/v1/assistant';
-export async function assistantRequest<T>(path: string, token: string, signal?: AbortSignal, method = 'GET', payload?: unknown): Promise<T> {
-  const value = await apiRequest<T>(`${base}${path}`, { token, signal, method, cache: 'no-store', ...(payload !== undefined ? { body: payload instanceof FormData ? payload : JSON.stringify(payload) } : {}) });
+export async function assistantRequest<T>(path: string, token: string, signal?: AbortSignal, method = 'GET', payload?: unknown, onUploadProgress?: (percent: number | null) => void): Promise<T> {
+  const value = await apiRequest<T>(`${base}${path}`, { token, signal, method, cache: 'no-store', onUploadProgress, ...(payload !== undefined ? { body: payload instanceof FormData ? payload : JSON.stringify(payload) } : {}) });
   validateAssistantResponse(path, value); return value;
 }
 export async function assistantPage<T>(path: string, token: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<T>> {

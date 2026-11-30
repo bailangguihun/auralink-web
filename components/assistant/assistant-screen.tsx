@@ -274,7 +274,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const [outgoing, setOutgoing] = useState<{ text: string; attachmentIds: string[]; inputMessageId?: string } | null>(null);
   const [communityImportPending, setCommunityImportPending] = useState(false);
   const draft = useAssistantAttachments(id, revision, ledger, access, initial?.draftAttachments); const attachments = draft.attachments;
-  const [uploadingImage, setUploadingImage] = useState<{ name: string; file?: File } | null>(null);
+  const [uploadingImage, setUploadingImage] = useState<{ name: string; file?: File; percent?: number | null } | null>(null);
   const messages = usePage<Message>(`/sessions/${enc(id)}/messages/page?branchId=${enc(branchId)}`, access, row => row.id, revision, true, false, true, { initialPage: initial?.messages });
   const runDetails = useRunDetails(id, messages.items, status.executionAvailable, revision, access);
   const runs = usePage<Run>(status.executionAvailable && panel === 'tools' ? `/sessions/${enc(id)}/runs/page?branchId=${enc(branchId)}` : null, access, row => row.id, revision);
@@ -475,14 +475,20 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     });
   };
   const uploadDisabled = busy || !generationReady || draft.loading || attachments.length >= 4 || draft.hasMore || !!pendingChat;
+  const uploadPrepared = async (file: File) => {
+    setUploadingImage({ name: file.name, file });
+    try {
+      await draft.upload(file, percent => setUploadingImage(current => current?.file === file ? { ...current, percent } : current));
+    } finally {
+      setUploadingImage(null);
+    }
+  };
   const upload = async (file: File | undefined) => {
     if (!file) return;
     await act(async () => {
       setUploadingImage({ name: file.name });
       try {
-        const prepared = await assistantImageFile(file, file.name);
-        setUploadingImage({ name: prepared.name, file: prepared });
-        await draft.upload(prepared);
+        await uploadPrepared(await assistantImageFile(file, file.name));
       } finally {
         setUploadingImage(null);
       }
@@ -576,7 +582,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       </div>
     </section>
     {status.executionAvailable ? <form className={styles.composer} onSubmit={event => void submit(event)} aria-label="发送消息">
-      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onPending={setCommunityImportPending} onImage={draft.upload} readImages={async () => {
+      <CommunityAssistantImport className={styles.notice} buttonClassName={styles.small} disabled={busy || draft.loading || draft.hasMore || Boolean(pendingChat) || !generationAvailable} textPresent={Boolean(text)} onText={setText} onPending={setCommunityImportPending} onImage={uploadPrepared} readImages={async () => {
         const page = await request((token, signal) => assistantPage<Attachment>(`/sessions/${enc(id)}/attachments/draft`, token, signal));
         if (page.hasMore) throw new Error('待发送附件仍有下一页，请先核对或移除图片后再导入。');
         return page.items;
@@ -606,7 +612,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
         <AssistantModelPicker registry={registry} value={model} onChange={chooseModel} disabled={busy || !generationReady} />
         <div className={styles.inputTools}>
           <button type="button" className={styles.small} onClick={() => setPanel('artworks')} aria-haspopup="dialog">平台作品</button>
-          <button type="button" className={`${styles.small} ${styles.retrievalToggle}`} aria-label="联网搜索" aria-pressed={webSearch} disabled={!onlineSearchAvailable || busy || !!pendingChat} title={onlineSearchAvailable ? '为下一条消息启用联网搜索' : '联网搜索尚未配置'} onClick={() => setWebSearch(value => !value)}>{webSearch ? '✓ ' : ''}联网搜索</button>
+          <button type="button" className={`${styles.small} ${styles.retrievalToggle}`} aria-label="联网搜索" aria-pressed={onlineSearchAvailable && webSearch} disabled={!onlineSearchAvailable || (busy && !uploadingImage) || !!pendingChat} title={onlineSearchAvailable ? '为下一条消息启用联网搜索' : registry ? '服务器尚未启用联网搜索' : '正在确认联网搜索能力'} onClick={() => setWebSearch(value => !value)}>{onlineSearchAvailable && webSearch ? '✓ ' : ''}联网搜索</button>
           <button type="button" className={`${styles.small} ${styles.retrievalToggle}`} aria-label="知识库检索" aria-pressed={ragflow} disabled={!knowledgeSearchAvailable || busy || !!pendingChat} title={knowledgeSearchAvailable ? '为下一条消息启用知识库检索' : '知识库接口已预留，RAGFlow 尚未配置'} onClick={() => setRagflow(value => !value)}>{ragflow ? '✓ ' : ''}知识库检索</button>
           <label className={styles.uploadButton}>＋ 图片<input type="file" aria-label="添加图片" accept={assistantImageAccept} disabled={uploadDisabled} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(file); }} /></label>
           {speech.supported ? <button type="button" className={styles.small} onClick={speech.listen}>{speech.listening ? '停止语音' : '语音输入'}</button> : null}

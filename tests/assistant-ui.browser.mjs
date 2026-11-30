@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
 import {newState,responseFor,id,png} from './fixtures/assistant-ui-runtime.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const origin=key=>{const u=new URL(process.env[key]);assert.equal(u.protocol,'http:');assert.equal(u.hostname,'127.0.0.1');return u.origin;};
@@ -15,6 +16,24 @@ async function until(fn,label){for(let i=0;i<120;i++){if(await fn())return;await
 async function scenario(name,fn,options={}) {
  if(process.env.ASSISTANT_CASES&&!process.env.ASSISTANT_CASES.split(',').includes(name))return;
  const state=newState(options),record={name};result.cases.push(record);
+ const nativeUploadServer = options.nativeUpload ? createServer((req, res) => {
+  res.setHeader('access-control-allow-origin', web);
+  if (req.method === 'OPTIONS') {
+   res.writeHead(204, { 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization,content-type' });
+   res.end();
+   return;
+  }
+  req.resume();
+  req.on('end', async () => {
+   const response = responseFor(state, req.method, new URL(req.url, api), null);
+   await state.uploadGate;
+   res.writeHead(response.status, { 'content-type': response.contentType });
+   res.end(JSON.stringify(response.body));
+  });
+ }) : null;
+ if (nativeUploadServer) await new Promise((resolve, reject) => {
+  nativeUploadServer.once('error', reject).listen(Number(new URL(api).port), '127.0.0.1', resolve);
+ });
  const context=await browser.newContext({viewport:{width:options.mobile?390:1440,height:options.height||1000},serviceWorkers:'block',reducedMotion:'reduce'});
  await context.addInitScript(web=>{if(location.origin===web)localStorage.setItem('artlive.session.token.v1','ISOLATED_ASSISTANT_NOT_A_JWT');},web);
  if(options.communityImport){
@@ -43,6 +62,7 @@ async function scenario(name,fn,options={}) {
   }
   if(u.origin===api){
    if(method==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':web,'access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'authorization,content-type'}});
+   if (nativeUploadServer && method === 'POST' && u.pathname.endsWith('/attachments')) return route.continue();
    const response=responseFor(state,method,u,req.postData()?.startsWith('{')?req.postDataJSON():null);
    if(method==='POST'&&u.pathname.endsWith('/attachments'))await state.uploadGate;
    if(response.delayMs)await sleep(response.delayMs);
@@ -67,7 +87,7 @@ async function scenario(name,fn,options={}) {
   await fn({page,state,record,context,shot,dialog,open,close,noOverflow});
   assert.equal(result.pageErrors.filter(e=>e.case===name).length,0,'No runtime errors');assert.equal(state.unknown.length,0,JSON.stringify(state.unknown));record.status='PASS';await shot();
  }catch(e){record.status='FAIL';record.error=String(e.stack);await shot('failure').catch(()=>{});}
- finally {record.writes=state.writes;record.requests=state.requests.map(({method,path,query})=>({method,path,query}));await context.close();await writeFile(`${out}/BROWSER_RESULT.json`,JSON.stringify(result,null,2));console.log(`${record.status} ${name}${record.error?' '+record.error.split('\n')[0]:''}`);}
+ finally {record.writes=state.writes;record.requests=state.requests.map(({method,path,query})=>({method,path,query}));await context.close();if(nativeUploadServer)await new Promise(resolve=>nativeUploadServer.close(resolve));await writeFile(`${out}/BROWSER_RESULT.json`,JSON.stringify(result,null,2));console.log(`${record.status} ${name}${record.error?' '+record.error.split('\n')[0]:''}`);}
 }
 try {
  await scenario('history-execution-details-read-once-in-batch',async({page,state})=>{
@@ -208,12 +228,18 @@ try {
   const initialDraftReads=draftReads();
   try {
    await picker.setInputFiles({name:'本地预览.png',mimeType:'image/png',buffer:png});
-   await form.getByText('上传中…',{exact:true}).waitFor();
+   const progress = form.getByRole('progressbar', { name: '本地预览.png 上传进度' });
+   await progress.waitFor();
+   await form.getByText('已传输，等待服务器确认…', { exact: true }).waitFor();
+   assert.equal(await progress.getAttribute('value'), '100');
    const local=form.getByRole('img',{name:'本地预览.png',exact:true});
    await local.waitFor();
    assert.match(await local.getAttribute('src'),/^blob:/);
    await input.fill('上传时可以继续输入');
    assert.equal(await input.inputValue(),'上传时可以继续输入');
+   const online = form.getByRole('button', { name: '联网搜索', exact: true });
+   await online.click();
+   assert.equal(await online.getAttribute('aria-pressed'), 'true');
    assert(await send.isDisabled());
    await input.press('Enter');
    assert.equal(state.writes.filter(write=>write.path.endsWith('/runs')).length,0);
@@ -223,12 +249,16 @@ try {
 
   const attachment=form.getByTestId(`attachment-${id(80)}`).getByRole('img').first();
   await attachment.waitFor();
+  assert.equal(await form.getByRole('progressbar').count(), 0);
   assert.match(await attachment.getAttribute('src'),/^blob:/);
   await until(()=>send.isEnabled(),'Server acknowledgement enables sending');
   assert.equal(draftReads(),initialDraftReads);
   assert.equal(state.requests.filter(request=>request.method==='GET'&&request.path.includes(`/attachments/${id(80)}`)).length,0);
   assert.equal(state.writes.filter(write=>write.path.endsWith('/attachments')).length,1);
- },{uploadReceiptWithoutExpiry:true});
+  await send.click();
+  await until(() => state.writes.some(write => write.path.endsWith('/runs')), 'Message reached the Assistant API');
+  assert.equal(state.writes.find(write => write.path.endsWith('/runs')).body.retrieval.web, true);
+ },{uploadReceiptWithoutExpiry:true,nativeUpload:true});
  await scenario('send-immediately-moves-draft-into-conversation',async({page,state})=>{
   const input=page.getByRole('textbox',{name:'消息',exact:true});
   await input.fill('分析这张画');

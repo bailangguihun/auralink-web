@@ -1,37 +1,45 @@
 # Web 团队协作与发布
 
-本仓库管理 AuraLink 的 Next.js 前端。项目还包括 [Core API](https://github.com/Hang-666-star/auralink-core-api)、[AI 服务](https://github.com/Hang-666-star/auralink-ai-service) 和 [部署配置](https://github.com/Hang-666-star/auralink-deploy)。各仓库独立 clone，使用各自的 origin。
+本仓库管理 ArtLIVE 的 Next.js 前端。[功能入口](README.md#功能入口)列出路由、读写边界和测试。项目还包括 [Core API](https://github.com/bailangguihun/auralink-core-api)、[AI 服务](https://github.com/bailangguihun/auralink-ai-service) 和 [部署配置](https://github.com/bailangguihun/auralink-deploy)。各仓库独立 clone，使用各自的 origin。
 
 ## 日常协作
 
-1. 从最新 main 创建 feat/功能名、fix/问题名或 codex/任务名分支。
-2. 完成功能和检查，推送自己的分支，向 main 提交 PR。
-3. 填写改动、验证结果、关联的其他仓库 PR、兼容性和回退办法。
-4. CI 和现有审查规则满足后合并 main。main 是团队集成分支，正常开发通过 PR 合入。
+1. 先运行 `git status --short --branch`、`git worktree list` 和 `git rev-parse HEAD`，确认目录、分支和本地改动。续做已有任务时沿用对应工作树，保留暂存、未暂存和未跟踪文件。
+2. 新任务使用已核对的 Web 远端最新 `main`。以下以已有 clone 为例，在仓库根目录运行，替换任务名和未占用的目标路径。确认 `FETCH_HEAD`、`origin/main` 和新树的 `HEAD` 一致。没有 clone 时先按 [README](README.md#本地运行) 获取仓库。
+3. 修改前确认页面入口、接口副作用、既有数据兼容性和失败恢复方式。接口变化同步更新主定义，其他文档只链接。记录验收使用的版本和环境，过往验收不能代表当前运行状态。
+4. 将功能分支推送后向 `main` 提 PR，按[模板](.github/pull_request_template.md)写清关联仓库、验证结果、未覆盖场景和回退办法。由 `bailangguihun` 按分支实际生效的检查和审查规则合并。`CODEOWNERS` 指定审查人，是否强制批准看分支规则。
 
 ```bash
-git clone https://github.com/Hang-666-star/auralink-web.git
-cd auralink-web
-git switch main
-git pull --ff-only origin main
-git switch -c feat/example
-npm ci
-npm run typecheck
-npm test
-npm run lint
-npm run build
-git push -u origin feat/example
+git fetch origin refs/heads/main:refs/remotes/origin/main &&
+  git worktree add --no-track -b codex/example ../web-example origin/main &&
+  git rev-parse FETCH_HEAD origin/main &&
+  git -C ../web-example rev-parse HEAD
 ```
 
-修改之前先检查 git status，保留自己或同事的未提交工作。日常开发不需要登录生产服务器，也不需要共享生产 SSH 私钥。
+## 验证
+
+在目标工作树中，使用 Node.js 22 运行 `npm ci`，再按 [README](README.md#常用命令) 运行检查。[Web CI](.github/workflows/ci.yml) 另执行以下离线发布测试和浏览器运行器自检。
+
+```bash
+python3 tests/deploy-workflow-fixtures.py --bash bash
+python3 -B -m unittest discover -s tests -p 'test_deploy_artifact.py'
+python3 -B -m unittest discover -s tests -p 'test_transfer_web_release.py'
+python3 -B -m unittest discover -s tests -p 'test_assistant_ci.py'
+```
+
+`npm test` 只运行 TypeScript 测试。按受影响页面另选浏览器用例，先核对脚本要求的环境、账号和写入范围，记录实际运行和跳过的用例。见[助手隔离浏览器验证](docs/assistant-web.md#隔离浏览器验证)。日常开发无需生产服务器或生产密钥。
+
+`Validate web application` 在发布 PR 中运行助手全套场景和[两条路由的弹窗回归](docs/NATIVE_DIALOGS.md#浏览器回归)。改动共享弹窗 Hook、助手或社区组件、社区 V2 静态资源、浏览器驱动及弹窗模拟时也跑全套，详见[选择规则](scripts/check_assistant.py)。其余 PR 和 `main` 推送运行恢复清单，只有确认仅涉及根目录或 `docs/` 下的 Markdown 时才跳过浏览器。缺少可用比较基线时仍跑恢复清单。结果与截图归档 7 天。
+
+评析样本由 AI 仓库维护。Web CI 固定 [v1 校验样本](tests/fixtures/critic-report-v1.json) 的 SHA-256。跨仓改动时按 [AI 联测说明](https://github.com/bailangguihun/auralink-ai-service/blob/main/critic-service/README.md#三仓评析样本) 对目标版本运行三仓检查。
 
 ## 阶段发布
 
-在本仓库创建 base=release、compare=main 的 PR。只有本仓库 main 可以作为 release PR 的来源；fork 中同名 main 也不符合要求。必需检查名保留为 Validate web application 和 Verify main-to-release promotion。
+在本仓库创建 `base=release`、`compare=main` 的 PR。Web CI 对主分支和发布分支 PR 执行 `Validate web application`，针对发布分支还执行 `Verify main-to-release promotion`，只允许本仓库的 `main` 晋级。
 
 release PR 应使用 Create a merge commit，保持长期 main/release 的合并历史。若出现冲突，通过专门的协调 PR 处理并重新验收，不使用强推覆盖历史。
 
-合并 release 会触发 Deploy to Production。现有流程使用 production environment 的配置，通过 SSH 调用服务器已有 Web 部署入口，部署触发事件的确切 commit SHA。环境若配置了生产审批，Actions 会等待审批后继续。合并 main 本身不会部署生产。
+`release` 更新触发 [Deploy to Production](.github/workflows/deploy.yml)。当 `R25_WEB_ARTIFACT_DEPLOY_ENABLED` 为 `true` 时先打包再调用已安装的 R25 发布入口，其他情况走服务器拉取源码的部署任务。两条路径都使用 `production` 环境，按实际配置等待审批。单独合入 `main` 不触发该部署。
 
 发布说明应记录 Web SHA、兼容的 Core SHA、需要的 API 或环境配置变化、验收页面和回退版本。前后端有不兼容变化时，先设计兼容过渡与发布顺序；两个仓库独立 Actions 不提供跨仓库原子发布。
 
@@ -43,4 +51,4 @@ CI 通过表示本次前端检查通过；生产成功还需要对应 release �
 
 ## 前端加载默认约定
 
-所有新增和调整页面遵循 [前端加载体验](docs/FRONTEND_LOADING.md)：纸色结构骨架、独立分区、紧凑局部反馈、180ms reveal 与减弱动画。客户端数据加载需单独处理，不能只添加 `loading.tsx`。保留账号/查询隔离、执行前能力核验、写操作幂等与 UNKNOWN；不得为加载效果添加持久数据缓存或自动重放业务请求。PR 附隔离的桌面/390px 慢读与失败证据，速度结论必须单列真实测量依据。
+新增和调整页面遵循[前端加载体验](docs/FRONTEND_LOADING.md)与[页面就绪与入场](docs/PAGE_ENTRANCE.md)。保留账号与查询隔离、执行前能力核验、写操作幂等与 UNKNOWN。不得为加载效果添加持久数据缓存或自动重放业务请求。PR 附隔离的桌面和 390px 慢读与失败证据，速度结论单列实际测量依据。

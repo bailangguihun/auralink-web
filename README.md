@@ -1,21 +1,27 @@
 # ArtLIVE 画智体 · Web
 
-面向中国画数字内容的 Web 前端。项目以真实后端能力为边界，提供画作浏览、作品详情、收藏、账户会话与创作工作流等体验；尚未接入的模块会在界面中明确标注，不使用模拟数据伪装可用能力。
+ArtLIVE 的 Next.js 前端通过 Core API 读取和提交业务数据，社区还使用同源代理接入独立 Node 服务。下表记录当前分支的实现。具体环境能否使用取决于部署版本、登录权限和服务端能力。
 
-> 当前版本基于 Next.js 15 App Router，连接 ArtLIVE Spring Boot 浏览器 API。
+## 功能入口
 
-## 功能概览
+| 用户任务 | 从哪里读代码 | 哪一步会写入 | 约定与验证 |
+| --- | --- | --- | --- |
+| 国画助手 `/assistant` | [会话与发送](components/assistant/assistant-screen.tsx)、[请求记录](lib/assistant-api.ts) | 发送会提交生成。刷新和「仅查询结果」只核对原请求，主动「核对并恢复发送」还可能关闭未受理的旧请求 | [恢复与测试说明](docs/assistant-web.md)、[浏览器用例](tests/assistant-ui.browser.mjs) |
+| 作品详情与智能评析 `/gallery/[paintingId]` | [评析面板](components/critic-panel.tsx)、[读取与提交](lib/painting-insights.ts) | 读取已有评析和轮询不创建任务。尚无任务或任务失败时，需有可用图片及提交权限才可主动发起评析 | [响应校验](lib/painting-insight-contracts.ts)、[评析测试](tests/painting-insights.test.ts)、[三仓报告样本测试](tests/critic-report.test.ts) |
+| 社区 `/community` | [页面挂载](components/community/community-v2-screen.tsx)、[运行逻辑](public/community-v2/runtime.mjs) | 打开社区时刷新钱包就可能写库。发帖、入房、墨币支付会写入。断线恢复读取快照，不重放入房或支付 | [接口与恢复](docs/community-v2-reference.md)、[隔离浏览器用例](tests/community-v2-runtime.browser.py) |
 
-| 模块 | 状态 | 说明 |
+其他页面从 [App Router](app) 进入，登录边界由 [AppShell](components/app-shell.tsx) 和 [导航规则](lib/navigation.ts) 管理。
+
+| 路由 | 主要实现或说明 | 相关验证 |
 | --- | --- | --- |
-| 首页 | 可用 | 中国画视觉首页、功能入口与响应式导航 |
-| 画廊 | 已接入 | 浏览后端画作目录、每日推荐与作品详情 |
-| 账户 | 已接入 | 注册、登录、资料读取与会话恢复 |
-| 收藏 | 已接入 | 登录用户的作品收藏与个人收藏页 |
-| 创作工坊 | 接入中 | 按后端能力开放创作与工作流功能 |
-| 社区 | 本地集成，待发布验收 | 帖子/房间、墨币与房间 AI 点评，沿用平台样式；[2.0 移植与边界](docs/community-v2-reference.md) |
-| 知识库、助手 | 待开放 | 等待相应后端接口完成后接入 |
-| 小程序登录桥接 | 可用 | 通过 `/mobile-auth` 安全接收小程序会话 |
+| `/`、`/about`、旧入口 `/detail` | [首页](app/page.tsx)、[关于](app/about/page.tsx)、[旧入口跳转](app/detail/page.tsx) | [路由入场](tests/route-motion.browser.mjs) |
+| `/gallery` | [画廊与每日推荐](components/gallery-screen.tsx) | [布局](tests/gallery-masonry.browser.mjs) |
+| `/studio` | [创作工坊](components/studio-screen.tsx)、[工作流](lib/studio-contracts.ts) | [执行生命周期](tests/studio-lifecycle.browser.mjs) |
+| `/knowledge` | [画作统计与诗词图谱](components/knowledge-screen.tsx)、[全量浏览](docs/knowledge-full-data.md) | [数据校验](tests/knowledge.test.ts) |
+| `/community/posts/[postId]`、`/join-room` | [旧帖子](app/community/posts/[postId]/page.tsx)、[房间邀请](app/join-room/page.tsx)重定向到社区 | [社区导航](tests/community-v2-navigation.browser.py) |
+| `/login`、`/register`、`/account`、`/me` | [会话](components/session-provider.tsx)、[个人中心与收藏](components/me-screen.tsx) | [会话隔离](tests/session-identity.test.ts)、[收藏](tests/painting-favorites-contract.test.ts) |
+| `/mobile-auth` | [小程序会话桥接](app/mobile-auth/page.tsx) | 手动核对片段清除和目标白名单，见下文 |
+| `/admin` | [账号管理、国画导入与操作记录](components/admin/admin-screen.tsx) | [管理员界面](tests/admin.browser.mjs) |
 
 ## 技术栈
 
@@ -34,6 +40,8 @@
 - 可访问的 ArtLIVE 后端服务
 
 ### 启动步骤
+
+已有工作树时直接在 Web 仓库根目录运行 `npm ci`。首次获取仓库时再执行完整命令。
 
 ```bash
 git clone https://github.com/bailangguihun/auralink-web.git
@@ -57,7 +65,7 @@ npm run dev
 
 `NEXT_PUBLIC_API_BASE_URL` 必须是后端的 HTTP(S) 源地址，不能包含用户名、密码、模型服务地址或任何第三方服务凭据。
 
-社区另需匹配的独立 Node 服务及[服务端连接配置](docs/COMMUNITY_HOST_CONFIGURATION.md)。当前 `/community` 的[原版 2.0 移植](docs/community-v2-reference.md)需 Core 身份接口、显式 003 迁移、私有媒体和同源 WebSocket；须先验收后端再切换 Web，本轮未部署生产。[schema 1 基础合同](docs/community-foundation.md)与[图文成长数据/API](docs/community-learning.md)保留，旧成长、画廊来源和助手草稿入口已接入，最终实测状态以本轮验收记录为准。
+社区另需匹配的 [Core 社区服务](https://github.com/bailangguihun/auralink-core-api/tree/main/community-service)及[服务端连接配置](docs/COMMUNITY_HOST_CONFIGURATION.md)。2.0 依赖平台身份、003 迁移、私有媒体和同源 WebSocket，发布前先验收后端兼容性。旧版[基础合同](docs/community-foundation.md)和[成长数据接口](docs/community-learning.md)用于追溯兼容行为。
 
 ## 常用命令
 
@@ -65,12 +73,13 @@ npm run dev
 | --- | --- |
 | `npm run dev` | 启动本地开发服务器 |
 | `npm run build` | 构建生产版本 |
-| `npm run start` | 启动生产服务器 |
+| `npm run start` | 在本机预览已构建的版本 |
 | `npm run typecheck` | 执行 TypeScript 类型检查 |
-| `npm test` | 运行测试 |
+| `npm test` | 运行 `tests/*.test.ts`，浏览器脚本需单独运行 |
+| `npm run test:assistant-recovery` / `npm run test:assistant-all` | [隔离浏览器验证](docs/assistant-web.md#隔离浏览器验证)，分别运行恢复清单和完整助手场景 |
 | `npm run lint` | 执行 ESLint 检查 |
 
-提交代码前建议运行完整校验：
+提交代码前运行以下检查。部署脚本测试和浏览器验证见[协作说明](CONTRIBUTING.md)。
 
 ```bash
 npm run typecheck
@@ -79,35 +88,17 @@ npm run lint
 npm run build
 ```
 
-## 页面路由
-
-| 路由 | 页面 |
-| --- | --- |
-| `/` | 首页 |
-| `/gallery` | 画廊 |
-| `/gallery/[paintingId]` | 作品详情 |
-| `/studio` | 创作工坊 |
-| `/knowledge` | 知识库 |
-| `/community` | 社区 |
-| `/assistant` | 助手 |
-| `/login`、`/register` | 登录与注册 |
-| `/account`、`/me` | 账户与个人收藏 |
-| `/mobile-auth` | 小程序会话桥接 |
-
 ## 会话与安全
 
-- 浏览器仅在 `artlive.session.token.v1` 中保存后端签发的 bearer token。
-- 密码、角色、用户资料、画作记录和 AI 结果不会持久化到浏览器存储。
-- 页面刷新后，前端通过 `GET /api/user/profile` 验证 token 并恢复会话。
-- 当前后端尚无注销或 token 撤销接口，因此退出登录只移除本地 token。
+- [会话管理](components/session-provider.tsx)将平台令牌保存在 `localStorage` 的 `artlive.session.token.v1`，刷新后调用 `GET /api/user/profile` 核实身份。
+- 退出时移除本地令牌并重置读取缓存。退出或替换已有令牌时，前端还会尝试删除旧社区媒体会话，不能据此推断平台令牌已在服务端撤销。
+- 助手待核对请求和社区草稿等会按账号使用 `sessionStorage`。调试时不要把浏览器存储、令牌或私人内容写入日志和提交。
 - `/mobile-auth` 只从 URL fragment 接收小程序 session token；fragment 会立即从浏览器历史中移除，不会进入 HTTP 请求或查询参数。
 - 小程序登录完成后仅允许跳转到 `/knowledge` 或 `/studio`，避免开放重定向风险。
 
 ## 分支与发布
 
-- 面向 `main` 和 `release` 的 Pull Request 会执行类型检查、测试、Lint 与生产构建。
-- 生产发布遵循 `main → release` 的提升路径。
-- `release` 分支更新后由 GitHub Actions 触发生产部署。
+从最新 `main` 建功能分支，通过 PR 合入 `main`。发布另提同仓 `main → release` PR。`release` 更新会触发[生产工作流](.github/workflows/deploy.yml)，线上版本和验收结果须单独核对。详见[协作与发布](CONTRIBUTING.md)。
 
 ## 参与贡献
 

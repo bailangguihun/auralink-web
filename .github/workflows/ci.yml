@@ -17,17 +17,33 @@ concurrency:
 jobs:
   validate:
     name: Validate web application
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Verify deployment shell
         run: |
           python3 tests/deploy-workflow-fixtures.py --bash bash
           python3 -B -m unittest discover -s tests -p 'test_deploy_artifact.py'
           python3 -B -m unittest discover -s tests -p 'test_transfer_web_release.py'
+
+      - name: Select isolated Assistant browser coverage
+        id: assistant_plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_assistant_ci.py'
+          suite="$(python3 -B scripts/check_assistant.py plan)"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "Assistant browser suite: $suite" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check Critic v1 sample identity
+        run: echo '530598c5ece2853fd2d4b9900fef1f3ac0fcce78e23c4bbcf7547ca300bc514c  tests/fixtures/critic-report-v1.json' | sha256sum --check --strict
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -49,6 +65,26 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Install the locked Playwright Chromium shell
+        if: steps.assistant_plan.outputs.suite != 'skip'
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+
+      - name: Verify Assistant browser flows
+        id: assistant_browser
+        if: steps.assistant_plan.outputs.suite != 'skip'
+        env:
+          SUITE: ${{ steps.assistant_plan.outputs.suite }}
+        run: python3 -B scripts/check_assistant.py "$SUITE" --output "$RUNNER_TEMP/assistant-ui"
+
+      - name: Preserve browser results and screenshots
+        if: always() && (steps.assistant_browser.outcome == 'success' || steps.assistant_browser.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assistant-ui/
+          retention-days: 7
+          if-no-files-found: error
 
   release-source:
     name: Verify main-to-release promotion

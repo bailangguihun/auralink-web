@@ -4,7 +4,7 @@ import { parsePage, validateAssistantResponse, type Page } from './assistant-con
 const base = '/api/v1/assistant';
 export async function assistantRequest<T>(path: string, token: string, signal?: AbortSignal, method = 'GET', payload?: unknown, onUploadProgress?: (percent: number | null) => void): Promise<T> {
   const value = await apiRequest<T>(`${base}${path}`, { token, signal, method, cache: 'no-store', onUploadProgress, ...(payload !== undefined ? { body: payload instanceof FormData ? payload : JSON.stringify(payload) } : {}) });
-  validateAssistantResponse(path, value); return value;
+  validateAssistantResponse(path, value, payload); return value;
 }
 export async function assistantPage<T>(path: string, token: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<T>> {
   return parsePage<T>(await assistantRequest(`${path}${path.includes('?') ? '&' : '?'}limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, token, signal));

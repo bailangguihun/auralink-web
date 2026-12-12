@@ -1,8 +1,8 @@
 # Community server-only host setting
 
-The observed production c5ea launcher uses `env -i`. This change retains that
-accepted launcher and all assistant/loading UI. The Community API route alone
-can read one private server configuration file:
+[社区 HTTP 路由](../app/api/community)与 [WebSocket 中间件](../middleware.ts)共用[服务端配置读取器](../lib/community-host-origin.ts)。本地隔离环境可显式设置 `COMMUNITY_INTERNAL_ORIGIN`。不要使用 `NEXT_PUBLIC_` 前缀。
+
+以下为 c5ea 启动器使用 `env -i` 时的安装与验收记录。该版本在未设置环境变量时读取的私有配置文件为
 
 `/root/autodl-tmp/auralink-web-deploy/runtime/community-origin.json`
 
@@ -32,7 +32,4 @@ The production build's server bundle contains the loader; browser chunks do
 not contain the host path. Existing Community protocol tests and accepted UI
 evidence remain applicable. No production upload, post, model or VMM action.
 
-Web release pushes deploy automatically after the existing production
-environment approval. Keep main-to-release promotion pending until backend
-compatibility and the concrete Web deployment scope are authorized. Core #34
-and Deploy #41 are merged source, not proof of installed Community service.
+发布前核对后端兼容性与授权范围，流程见[协作与发布](../CONTRIBUTING.md#阶段发布)。当时合并的 Core #34 和 Deploy #41 仅说明源码进度，实际安装状态需要另行核验。

@@ -37,6 +37,16 @@ test('Successful malformed private responses are rejected before UI state', () =
   assert.doesNotThrow(() => validateAssistantResponse('/status', { enabled: false, executionAvailable: false }));
 });
 
+test('Chat runs need a valid input message, while summaries may omit it', () => {
+  const path = `/runs/${id}`;
+  const run = { id, sessionId: id, branchId: id, checkpoint: '', sequence: 0, status: 'COMPLETED', kind: 'CHAT' };
+  for (const inputMessageId of [undefined, null, '', 'bad-id']) {
+    assert.throws(() => validateAssistantResponse(path, { ...run, inputMessageId }));
+  }
+  assert.doesNotThrow(() => validateAssistantResponse(path, { ...run, inputMessageId: id }));
+  assert.doesNotThrow(() => validateAssistantResponse(path, { ...run, kind: 'SUMMARY', inputMessageId: null }));
+});
+
 test('Artwork selector retains zero/raw uncertainty and ignores non-display fields', () => {
   const fields = [{ key: 'core.author_name', value: '0', rawValue: '0', valueStatus: 'PRESENT', assertionStatus: 'UNRESOLVED' }, { key: 'legacy.creation_dynasty_raw', value: '未知', rawValue: '不详', valueStatus: 'PRESENT', assertionStatus: 'UNKNOWN' }, { key: 'private.path', value: '/private/never-render', rawValue: null, valueStatus: 'PRESENT', assertionStatus: 'UNSPECIFIED' }];
   const rows = artworkDisplay({ artworkId: id, batchId: id, revision: 1, projectionVersion: 'public-v1', sourceRecordId: 'synthetic', fields });
@@ -78,4 +88,43 @@ test('manual generation suspension does not erase execution/history availability
   assert.equal(assistantGenerationAvailable({ ...running, executionAvailable: false }), false);
   assert.throws(() => validateAssistantResponse('/status', { ...running, generationAvailable: 'false' }));
   assert.throws(() => validateAssistantResponse('/status', { ...running, executionAvailable: false, generationAvailable: true }));
+});
+
+const chatLookup = { operation: 'CHAT_EXECUTION', sessionId: id, requestKey: 'original-key' };
+const chatClose = { ...chatLookup, closeIfMissing: true };
+const found = {
+  operation: 'CHAT_EXECUTION', sessionId: id, status: 'FOUND', resultType: 'RUN',
+  resultId: 'c8272e3b-00a2-42bb-8c9e-9062eba35a72',
+};
+
+test('both ways of reconciling chat reject unbound or incomplete results before reading a run', () => {
+  for (const payload of [chatLookup, chatClose]) {
+    const validate = (response: unknown) => validateAssistantResponse('/requests/resolve', response, payload);
+    validate(found);
+    for (const patch of [
+      { resultId: undefined }, { resultId: '' }, { resultId: '   ' }, { resultId: 3 }, { resultId: '../runs' },
+      { resultType: 'BRANCH' }, { resultType: undefined }, { operation: 'SUMMARY_EXECUTION' },
+      { sessionId: found.resultId }, { sessionId: undefined }, { status: 'UNKNOWN' },
+    ]) assert.throws(() => validate({ ...found, ...patch }), JSON.stringify(patch));
+    assert.throws(() => validate(null));
+  }
+});
+
+test('only an explicit close can retire an absent chat, never a refresh or an ambiguous result', () => {
+  const absent = { ...found, status: 'NOT_FOUND', resultId: null };
+  const closed = { ...absent, status: 'CLOSED' };
+  validateAssistantResponse('/requests/resolve', absent, chatLookup);
+  validateAssistantResponse('/requests/resolve', closed, chatClose);
+  assert.throws(() => validateAssistantResponse('/requests/resolve', closed, chatLookup));
+  assert.throws(() => validateAssistantResponse('/requests/resolve', absent, chatClose));
+  assert.throws(() => validateAssistantResponse('/requests/resolve', { ...closed, resultId: id }, chatClose));
+  assert.throws(() => validateAssistantResponse('/requests/resolve', { ...closed, sessionId: found.resultId }, chatClose));
+  assert.throws(() => validateAssistantResponse('/requests/resolve', { ...absent, resultId: id }, chatLookup));
+});
+
+test('non-chat resolution keeps operation-specific result types', () => {
+  for (const [operation, resultType] of [['REVISE_MESSAGE', 'BRANCH'], ['CREATE_SESSION', 'SESSION'],
+    ['CLASSIFY_MESSAGE', 'MESSAGE'], ['UPLOAD_ATTACHMENT', 'ATTACHMENT']]) {
+    validateAssistantResponse('/requests/resolve', { ...found, operation, resultType }, { operation });
+  }
 });

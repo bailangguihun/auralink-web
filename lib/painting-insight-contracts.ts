@@ -26,6 +26,13 @@ function critiqueStrings(value: unknown): string[] {
   if (!Array.isArray(value)) throw new PaintingInsightContractError();
   return value.map((entry) => string(entry, true)).filter((entry) => entry.trim().length > 0);
 }
+// Final conclusions use the same whitespace set as Core and Python (isspace plus BOM).
+function critiqueConclusion(value: unknown): string {
+  if (typeof value !== "string" || !/[^\p{White_Space}\u001c-\u001f\ufeff]/u.test(value)) {
+    throw new PaintingInsightContractError();
+  }
+  return value;
+}
 function timestamp(value: unknown): string {
   const result = string(value);
   if (!Number.isFinite(Date.parse(result))) throw new PaintingInsightContractError();
@@ -105,7 +112,7 @@ function parseReport(value: unknown, profile: PaintingCritiqueTask["profile"]): 
       const dimension = byId.get(id)!;
       return {
         dimensionId: id, dimensionName: dimensionNames[id as keyof typeof dimensionNames],
-        conclusion: string(dimension.conclusion), evidence: critiqueStrings(dimension.evidence),
+        conclusion: critiqueConclusion(dimension.conclusion), evidence: critiqueStrings(dimension.evidence),
         strengths: critiqueStrings(dimension.strengths), limitations: critiqueStrings(dimension.limitations),
       };
     }),

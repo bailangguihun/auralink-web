@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
+import { useModalDialog } from '@/components/use-modal-dialog';
 import type { Model, Registry } from '@/lib/assistant-contracts';
 import styles from './assistant.module.css';
 
@@ -7,16 +8,9 @@ import styles from './assistant.module.css';
 export function AssistantPanel({ title, eyebrow, children, close, footer }: {
   title: string; eyebrow?: string; children: React.ReactNode; close: () => void; footer?: React.ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const modal = useModalDialog(close);
   const titleId = useId();
-  useEffect(() => {
-    const element = ref.current;
-    const prior = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    element?.showModal();
-    return () => { element?.close(); if (prior?.isConnected) prior.focus({ preventScroll: true }); };
-  }, []);
-  return <dialog ref={ref} className={styles.panel} aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); close(); }}
+  return <dialog {...modal} className={styles.panel} aria-labelledby={titleId}
     onClick={event => { if (event.target === event.currentTarget) { const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close(); } }}>
     <header className={styles.panelHeader}><div>{eyebrow ? <span className={styles.eyebrow}>{eyebrow}</span> : null}<h2 id={titleId}>{title}</h2></div><button type="button" autoFocus className={styles.iconButton} aria-label={`关闭${title}`} onClick={close}>×</button></header>
     <div className={styles.panelBody}>{children}</div>

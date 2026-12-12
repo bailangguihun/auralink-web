@@ -2,19 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useModalDialog } from "@/components/use-modal-dialog";
 import { useSession } from "@/components/session-provider";
 import { errorMessage } from "@/lib/api";
 import { communityApi, type CommunityImage } from "@/lib/community";
 import type { CommunityActions } from "./use-community-actions";
 
 export function CommunityDialog({ title, close, children, wide = false }: { title: string; close: () => void; children: React.ReactNode; wide?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = ref.current, previous = document.activeElement as HTMLElement | null;
-    element?.showModal(); return () => { element?.close(); previous?.focus(); };
-  }, []);
+  const modal = useModalDialog(close);
   if (typeof document === "undefined") return null;
-  return createPortal(<dialog ref={ref} className={`community-dialog${wide ? " is-wide" : ""}`} onCancel={event => { event.preventDefault(); close(); }} aria-label={title}>
+  return createPortal(<dialog {...modal} className={`community-dialog${wide ? " is-wide" : ""}`} aria-label={title}>
     <header><h2>{title}</h2><button className="community-icon-button" type="button" aria-label="关闭" onClick={close}>×</button></header>{children}
   </dialog>, document.body);
 }

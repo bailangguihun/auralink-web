@@ -12,6 +12,7 @@ export function assistantGenerationNotice(state: string | undefined): string {
 export type AssistantSession = { id: string; title: string; activeBranchId: string; version: number; summaryAutoEnabled: boolean; status: string; createdAt: AssistantTimestamp; updatedAt: AssistantTimestamp };
 export type Branch = { id: string; sessionId: string; parentBranchId: string | null; forkMessageId: string | null; headMessageId: string | null; version: number; createdAt: AssistantTimestamp };
 export type Message = { id: string; sessionId: string; parentMessageId: string | null; versionGroupId: string; supersedesId: string | null; role: string; body: string; state: string; runId: string | null; createdAt: AssistantTimestamp; attachmentIds: string[] };
+export type ChatResolution = { status: 'FOUND'; resultId: string } | { status: 'NOT_FOUND' } | { status: 'CLOSED' };
 export type Run = { id: string; sessionId: string; branchId: string; kind: string; status: string; inputMessageId: string; modelKey: string; sequence: number; checkpoint: string; retryOf: string | null; attempt: number; executionUncertain: boolean; retrieval: Record<string, unknown>; usage: Record<string, unknown>; errorCode: string | null; createdAt: AssistantTimestamp; updatedAt: AssistantTimestamp };
 export type Attachment = { id: string; sessionId: string; filename: string; mimeType: string; byteSize: number; sha256: string; width: number; height: number; status: string; contentUrl: string; draftExpiresAt?: AssistantTimestamp | null };
 export type Model = { id: string; label: string; providerId: string; modelId: string; configured: boolean; enabled: boolean; capabilities: { images: boolean; streaming: boolean; imageMimeTypes: string[] }; evidence: string };
@@ -40,12 +41,16 @@ export function mergeItems<T>(previous: T[], incoming: T[], id: (value: T) => st
   incoming.forEach(value => values.set(id(value), value)); return [...values.values()];
 }
 /** Reject malformed successful payloads before they reach private view state. */
-export function validateAssistantResponse(path: string, value: unknown): void {
+export function validateAssistantResponse(path: string, value: unknown, payload?: unknown): void {
   const fail = () => { throw new Error('Assistant 返回的数据不符合当前接口，请重新读取；没有重新发起生成。'); };
   const object = (item: unknown): Record<string, unknown> => { if (!item || typeof item !== 'object' || Array.isArray(item)) return fail(); return item as Record<string, unknown>; };
   const uuid = (item: unknown) => typeof item === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item);
   const runState = (item: unknown) => typeof item === 'string' && (terminal(item) || item === 'QUEUED' || item === 'EXECUTING');
-  const run = (item: unknown) => { const row = object(item); if (!uuid(row.id) || !uuid(row.sessionId) || !uuid(row.branchId) || typeof row.checkpoint !== 'string' || !Number.isSafeInteger(row.sequence) || !runState(row.status)) fail(); };
+  const run = (item: unknown) => {
+    const row = object(item);
+    if (!uuid(row.id) || !uuid(row.sessionId) || !uuid(row.branchId) || typeof row.checkpoint !== 'string' || !Number.isSafeInteger(row.sequence) || !runState(row.status)) fail();
+    if (row.kind === 'CHAT' && !uuid(row.inputMessageId)) fail();
+  };
   const message = (item: unknown) => { const row = object(item); if (!uuid(row.id) || typeof row.body !== 'string' || !Array.isArray(row.attachmentIds) || !row.attachmentIds.every(uuid)) fail(); };
   const artwork = (item: unknown) => {
     const row = object(item);
@@ -53,7 +58,20 @@ export function validateAssistantResponse(path: string, value: unknown): void {
     for (const raw of row.fields as unknown[]) { const field = object(raw); if (typeof field.key !== 'string' || (field.value !== null && typeof field.value !== 'string') || (field.rawValue !== null && typeof field.rawValue !== 'string') || typeof field.valueStatus !== 'string' || typeof field.assertionStatus !== 'string') fail(); }
   };
   const address = path.split('?')[0];
-  if (address === '/storage') { parseAssistantStorage(value); }
+  if (address === '/requests/resolve') {
+    const request = object(payload);
+    // The endpoint also resolves attachments, revisions and new sessions with their own result types.
+    if (request.operation !== 'CHAT_EXECUTION') return;
+    const row = object(value);
+    if (row.operation !== request.operation || !uuid(row.sessionId) || row.sessionId !== request.sessionId || row.resultType !== 'RUN') fail();
+    if (row.status === 'FOUND') {
+      if (!uuid(row.resultId)) fail();
+    } else {
+      const expected = request.closeIfMissing === true ? 'CLOSED' : 'NOT_FOUND';
+      if (row.status !== expected || (row.resultId !== null && row.resultId !== undefined)) fail();
+    }
+  }
+  else if (address === '/storage') { parseAssistantStorage(value); }
   else if (address === '/status') { const row = object(value); if (typeof row.enabled !== 'boolean' || typeof row.executionAvailable !== 'boolean' || (row.generationAvailable !== undefined && typeof row.generationAvailable !== 'boolean') || (row.generationState !== undefined && typeof row.generationState !== 'string') || (row.generationAvailable === true && row.executionAvailable !== true)) fail(); }
   else if (address === '/models') { const row = object(value); if (!Array.isArray(row.models)) return fail(); for (const model of row.models) { const entry = object(model); const capabilities = object(entry.capabilities); if (typeof entry.id !== 'string' || typeof entry.label !== 'string' || typeof entry.enabled !== 'boolean' || typeof entry.configured !== 'boolean' || typeof capabilities.images !== 'boolean' || typeof capabilities.streaming !== 'boolean') fail(); } }
   else if (address === '/artworks') { if (!Array.isArray(value)) return fail(); value.forEach(artwork); }

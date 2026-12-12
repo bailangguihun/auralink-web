@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useModalDialog } from '@/components/use-modal-dialog';
 import { useSession } from '@/components/session-provider';
 import { LoadingSection, LoadingStatus, SkeletonRows, PendingIndicator } from '@/components/loading';
 import { ConversationLoading } from './assistant-loading';
 import { StatePanel } from '@/components/state-panel';
 import { ApiError, isAbortError } from '@/lib/api';
 import { assistantPage, assistantRequest, exportAssistant, OperationLedger } from '@/lib/assistant-api';
-import type { Attachment } from '@/lib/assistant-contracts';
+import type { Attachment, ChatResolution } from '@/lib/assistant-contracts';
 import type { AssistantWorkspace, RunDetails as RunDetailsRecord } from '@/lib/assistant-contracts';
 import { terminal, stateLabel, stageLabels, mergeItems, ragflowAvailable, webSearchAvailable, assistantRetrievalRequest, assistantGenerationAvailable, assistantGenerationNotice, type AssistantStatus, type AssistantSession, type Branch, type Message, type Run, type Registry, type Citation, type Choice, type Summary, type Timeline, type Page, type ArtworkReference, assistantDate, platformCitationFields } from '@/lib/assistant-contracts';
 import { subscribeAssistant } from '@/lib/assistant-stream';
@@ -98,9 +99,8 @@ function EmptyConversation({ action, disabled = false }: { action?: () => void; 
   return <div className={styles.emptyConversation}><span className={styles.seal} aria-hidden>画</span><span className={styles.eyebrow}>ARTLIVE · 国画助手</span><h1>落笔之前，一起想想</h1><p>从一幅画、一个念头开始。<br />聊笔墨、构图与设色，让灵感慢慢成形。</p>{action ? <button className="button button-primary" onClick={action} disabled={disabled}>开始新的对话</button> : <p className={styles.meta}>写下画题，或选用平台作品、附上自己的图片。</p>}<small>对话与图片归当前账号所有，登录后可继续查看。</small></div>;
 }
 function Dialog({ title, children, close }: { title: string; children: React.ReactNode; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const element = ref.current; const prior = document.activeElement as HTMLElement | null; element?.showModal(); return () => { element?.close(); prior?.focus(); }; }, []);
-  return <dialog ref={ref} className={styles.dialog} aria-label={title} onCancel={event => { event.preventDefault(); close(); }}><h2>{title}</h2>{children}</dialog>;
+  const modal = useModalDialog(close);
+  return <dialog {...modal} className={styles.dialog} aria-label={title}><h2>{title}</h2>{children}</dialog>;
 }
 export function AssistantScreen() {
   const { sessionIdentity } = useSession();
@@ -270,7 +270,8 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const [branch, setBranch] = useState<Branch | null>(initial?.branch ?? null); const [text, setText] = useState(''); const [model, setModel] = useState(''); const [ragflow, setRagflow] = useState(false); const [webSearch, setWebSearch] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false); const composing = useRef(false); const [connection, setConnection] = useState('');
   const [live, setLive] = useState<Run | null>(null); const [editing, setEditing] = useState<Message | null>(null); const [editText, setEditText] = useState(''); const [notice, setNotice] = useState(''); const [timelineOpen, setTimelineOpen] = useState(false); const [summaryOpen, setSummaryOpen] = useState(false);
   const chatScope = `CHAT_EXECUTION:${id}`;
-  const [unconfirmedChat, setUnconfirmedChat] = useState(false);
+  const chatCheckSequence = useRef(0);
+  const [chatRecovery, setChatRecovery] = useState<'idle' | 'pending' | 'notFound' | 'error'>('idle');
   const [outgoing, setOutgoing] = useState<{ text: string; attachmentIds: string[]; inputMessageId?: string } | null>(null);
   const [communityImportPending, setCommunityImportPending] = useState(false);
   const draft = useAssistantAttachments(id, revision, ledger, access, initial?.draftAttachments); const attachments = draft.attachments;
@@ -289,8 +290,11 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     const recognized = `${text}${text ? '\n' : ''}${value}`.slice(0, 32000);
     setText(recognized);
     setVoiceInput(true);
-    if (autoSendVoice && !unconfirmedChat) void submit(undefined, recognized);
+    if (autoSendVoice && chatRecovery === 'idle') void submit(undefined, recognized);
   }, setError);
+  // BranchWorkspace remounts on navigation. Check edits made while the lookup was in flight.
+  const hasLocalDraft = useRef(false);
+  hasLocalDraft.current = Boolean(text || editing || selectedArtworks.length || uploadingImage || communityImportPending || speech.listening);
   const selectedModel = registry?.models.find(item => item.id === model);
   const generationAvailable = generationReady && assistantGenerationAvailable(status);
   const requireGeneration = () => { if (!generationAvailable) throw new Error(generationReady ? assistantGenerationNotice(status.generationState) : '正在确认生成能力，请稍候。'); };
@@ -313,13 +317,56 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       .catch(error => { if (!controller.signal.aborted) report(error); });
     return () => controller.abort();
   }, [id, branchId, revision, request, report, initial]);
+  const reconcileChat = useCallback(async (requestKey: string, mode: 'lookup' | 'closeIfMissing', isActive: () => boolean = () => true) => {
+    const pending = () => isActive() && ledger.entries().some(([scope, record]) => scope === chatScope && record.key === requestKey);
+    if (!pending()) return;
+    // A manual check can supersede a refresh lookup for the same pending request.
+    const sequence = ++chatCheckSequence.current;
+    const current = () => sequence === chatCheckSequence.current && pending();
+    const payload = { operation: 'CHAT_EXECUTION', sessionId: id, requestKey, ...(mode === 'closeIfMissing' ? { closeIfMissing: true } : {}) };
+    try {
+      const result = await request((token, signal) => assistantRequest<ChatResolution>('/requests/resolve', token, signal, 'POST', payload));
+      if (!current()) return;
+      if (result.status === 'NOT_FOUND') {
+        setChatRecovery('notFound');
+        return;
+      }
+      if (result.status === 'FOUND') {
+        const run = await request((token, signal) => assistantRequest<Run>(`/runs/${enc(result.resultId)}`, token, signal));
+        if (!current()) return;
+        if (run.id !== result.resultId || run.sessionId !== id || run.kind !== 'CHAT') throw new Error('聊天执行记录不匹配');
+        if (run.branchId !== branchId && hasLocalDraft.current) {
+          setNotice('已找回上次发送的记录，位于其他分支。当前草稿已保留，可在「会话与分支」查看原分支。');
+        } else {
+          setLive(run);
+          if (run.branchId !== branchId) branchRef.current(run.branchId);
+          setNotice('已找回上次发送的记录，没有再次发起生成。');
+        }
+      } else {
+        setNotice('上次发送的请求键已关闭。请核对历史后重新发送。');
+      }
+      ledger.resolved(chatScope);
+      setChatRecovery('idle');
+      setError('');
+      reload();
+    } catch (failure) {
+      if (!current() || isAbortError(failure)) return;
+      if (failure instanceof ApiError && failure.status === 401) return report(failure);
+      setChatRecovery('error');
+    }
+  }, [id, branchId, chatScope, ledger, request, report, reload]);
   useEffect(() => {
     let alive = true;
     void (async () => {
       let recovered = false;
       const pending = ledger.entries();
-      setUnconfirmedChat(pending.some(([scope]) => scope === chatScope));
+      setChatRecovery(pending.some(([scope]) => scope === chatScope) ? 'pending' : 'idle');
       for (const [scope, record] of pending) {
+        if (!alive) return;
+        if (scope === chatScope) {
+          await reconcileChat(record.key, 'lookup', () => alive);
+          continue;
+        }
         const [operation, sessionId] = scope.split(':'); if (sessionId !== id || operation === 'UPLOAD_ATTACHMENT') continue;
         const result = await request((token, signal) => assistantRequest<{ status: string; resultType?: string; resultId?: string }>('/requests/resolve', token, signal, 'POST', { operation, requestKey: record.key, sessionId: id }));
         if (!alive) return;
@@ -334,13 +381,15 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
             setLive(recoveredRun); if (recoveredRun.branchId !== branchId) branchRef.current(recoveredRun.branchId);
           }
           ledger.resolved(scope); recovered = true;
-          if (scope === chatScope) { setUnconfirmedChat(false); setError(''); }
         }
       }
-      if (alive && recovered) { setNotice('已找回上次请求的持久记录；没有再次发起生成。'); reload(); }
+      if (alive && recovered) {
+        if (!ledger.entries().some(([scope]) => scope === chatScope)) setNotice('已找回上次请求的持久记录；没有再次发起生成。');
+        reload();
+      }
     })().catch(error => { if (alive) report(error); });
     return () => { alive = false; };
-  }, [id, branchId, chatScope, ledger, request, report, reload, revision]);
+  }, [id, branchId, chatScope, ledger, request, report, reload, revision, reconcileChat]);
   useEffect(() => {
     if (!activityTick || !status.executionAvailable) return;
     const controller = new AbortController();
@@ -410,29 +459,25 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
     })();
     return () => controller.abort();
   }, [runningId, token, sessionIdentity, isCurrentSession, signOutIfCurrent, reload]);
-  const act = async (action: () => Promise<void>) => { if (busyRef.current) return; busyRef.current = true; setBusy(true); setError(''); try { await action(); } catch (error) { report(error); } finally { setUnconfirmedChat(ledger.entries().some(([scope]) => scope === chatScope)); busyRef.current = false; setBusy(false); } };
-  const closeUnconfirmedChat = () => act(async () => {
-    const record = ledger.entries().find(([scope]) => scope === chatScope)?.[1];
-    if (!record) return;
-    const result = await request((token, signal) => assistantRequest<{ status: string; resultId?: string }>('/requests/resolve', token, signal, 'POST', { operation: 'CHAT_EXECUTION', requestKey: record.key, sessionId: id, closeIfMissing: true }));
-    const stillPending = () => ledger.entries().find(([scope]) => scope === chatScope)?.[1].key === record.key;
-    if (!stillPending()) return;
-    if (result.status === 'CLOSED') {
-      setNotice('上次发送的请求键已关闭。请核对历史后重新发送。');
-    } else if (result.status === 'FOUND' && result.resultId) {
-      const run = await request((token, signal) => assistantRequest<Run>(`/runs/${enc(result.resultId!)}`, token, signal));
-      if (!stillPending()) return;
-      setLive(run);
-      if (run.branchId !== branchId) onBranch(run.branchId);
-      setNotice('已找回上次发送的记录。');
-    } else {
-      throw new Error('服务端尚未确认关闭上次发送。请稍后重试。');
+  const act = async (action: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try { await action(); } catch (error) { report(error); } finally {
+      const pending = ledger.entries().some(([scope]) => scope === chatScope);
+      setChatRecovery(state => !pending ? 'idle' : state === 'idle' ? 'pending' : state);
+      busyRef.current = false;
+      setBusy(false);
     }
-    ledger.resolved(chatScope);
-    reload();
+  };
+  const checkUnconfirmedChat = (mode: 'lookup' | 'closeIfMissing') => act(async () => {
+    const record = ledger.entries().find(([scope]) => scope === chatScope)?.[1];
+    if (record) await reconcileChat(record.key, mode);
   });
   const command = (value: string, ids: string[], dictated = false) => ({ branchId, expectedVersion: branch?.version, text: value, attachmentIds: ids, modelKey: model, retrieval: assistantRetrievalRequest(registry, selectedArtworks.length > 0, ragflow, webSearch), artworkRefs: selectedArtworkReferences(selectedArtworks), ...(dictated ? { voiceInput: true } : {}) });
   const submitCommand = async (path: string, payload: ReturnType<typeof command>, scope: string, operation: string) => {
+    if (scope === chatScope) setNotice('');
     const requestKey = await ledger.key(scope, payload);
     try {
       const result = await request((token, signal) => assistantRequest<{ run: Run; replay: boolean }>(path, token, signal, 'POST', { ...payload, requestKey }));
@@ -458,9 +503,8 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       setText('');
       setVoiceInput(false);
       try {
-        const scope = `CHAT_EXECUTION:${id}`;
-        const result = await submitCommand(`/sessions/${enc(id)}/runs`, payload, scope, 'CHAT_EXECUTION');
-        ledger.resolved(scope);
+        const result = await submitCommand(`/sessions/${enc(id)}/runs`, payload, chatScope, 'CHAT_EXECUTION');
+        ledger.resolved(chatScope);
         setOutgoing({ ...sent, inputMessageId: result.run.inputMessageId });
         if (dictated && autoReadVoice && !result.replay) readVoiceRun.current = result.run.id;
         setLive(result.run);
@@ -512,7 +556,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   };
   const cancel = async (run: Run) => act(async () => { const value = await request((token, signal) => assistantRequest<Run>(`/runs/${enc(run.id)}/cancel`, token, signal, 'POST')); setLive(value); reload(); });
   const retry = async (runId: string) => act(async () => { requireGeneration(); if (!branch) return; const scope = `RETRY_EXECUTION:${id}:${runId}`; const payload = { expectedVersion: branch.version, acknowledgePossiblePriorCharge: true }; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/retry`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); onBranch(result.run.branchId); setLive(result.run); reload(); });
-  const choose = async (runId: string, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; const scope = `CHAT_EXECUTION:${id}`; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
+  const choose = async (runId: string, cardId: string, optionId: string) => act(async () => { requireGeneration(); if (!branch) return; const payload = { branchId, expectedVersion: branch.version, modelKey: model, cardId, optionId }; setNotice(''); const scope = chatScope; const key = await ledger.key(scope, payload); const result = await request((token, signal) => assistantRequest<{ run: Run }>(`/runs/${enc(runId)}/choices`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setLive(result.run); reload(); });
   const saveEdit = async (event: React.FormEvent) => { event.preventDefault(); await act(async () => { if (!editing || !branch) return; const payload = { branchId, expectedVersion: branch.version, text: editText }; const scope = `REVISE_MESSAGE:${id}:${editing.id}`; const key = await ledger.key(scope, payload); const next = await request((token, signal) => assistantRequest<Branch>(`/sessions/${enc(id)}/messages/${enc(editing.id)}/revisions`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); setEditing(null); onBranch(next.id); }); };
   const editedHead = messages.items.find(message => message.id === branch?.headMessageId && message.role === 'USER' && message.supersedesId && !message.runId);
   const executeEdit = async () => act(async () => { requireGeneration(); if (!editedHead) return; const payload = command(editedHead.body, []); const scope = `EDITED_EXECUTION:${id}`; const result = await submitCommand(`/sessions/${enc(id)}/edited-runs`, payload, scope, 'EDITED_EXECUTION'); ledger.resolved(scope); setLive(result.run); reload(); });
@@ -520,7 +564,7 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
   const classify = async (row: Timeline, label: string) => act(async () => { const payload = { expectedVersion: row.classificationVersion, label }; const scope = `CLASSIFY_MESSAGE:${id}:${row.messageId}`; const key = await ledger.key(scope, payload); await request((token, signal) => assistantRequest(`/sessions/${enc(id)}/messages/${enc(row.messageId)}/classification`, token, signal, 'POST', { ...payload, requestKey: key })); ledger.resolved(scope); reload(); });
   const currentLive = live && live.branchId === branchId ? live : null;
   const liveImageIds = currentLive && (messages.items.find(item => item.id === currentLive.inputMessageId && item.role === 'USER')?.attachmentIds
-    ?? (outgoing?.inputMessageId === currentLive.inputMessageId ? outgoing.attachmentIds : []));
+    ?? (outgoing && outgoing.inputMessageId === currentLive.inputMessageId ? outgoing.attachmentIds : []));
   const sourceRows = messages.items.flatMap((message, index) => {
     if (message.role !== 'ASSISTANT' || !message.runId) return [];
     const question = messages.items.slice(0, index).reverse().find(item => item.role === 'USER')?.body || '助手回复';
@@ -558,7 +602,15 @@ function BranchWorkspace({ id, branchId, status, registry, generationReady, sess
       {!status.executionAvailable ? <button className={styles.pill} onClick={() => setPanel('tools')}>图片存储与说明</button> : null}
     </nav>
     {error ? <div role="alert" className={`${styles.notice} ${styles.error}`}>{error}<button className={styles.small} onClick={() => { setError(''); reload(); }}>重新读取</button></div> : null}
-    {unconfirmedChat ? <div className={styles.notice}>已保存的消息会恢复，尚未受理的发送将关闭。<button type="button" className={styles.small} disabled={busy} onClick={() => void closeUnconfirmedChat()}>核对并恢复发送</button></div> : null}
+    {chatRecovery !== 'idle' ? <div className={styles.notice}>
+      {chatRecovery === 'error' ? <div role="alert" className={styles.error}>暂时无法确认上次发送结果，请重新核对。</div> : null}
+      {chatRecovery === 'notFound' ? <div role="status">暂未查到上次发送记录，可以稍后再查。</div> : null}
+      核对会关闭未受理的请求，不会重新发送。
+      <div className={styles.inline}>
+        <button type="button" className={styles.small} disabled={busy} onClick={() => void checkUnconfirmedChat('lookup')}>仅查询结果</button>
+        <button type="button" className={styles.small} disabled={busy} onClick={() => void checkUnconfirmedChat('closeIfMissing')}>核对并恢复发送</button>
+      </div>
+    </div> : null}
     {notice ? <p role="status" className={styles.notice}>{notice}<button className={styles.small} onClick={() => setNotice('')} aria-label="收起提示">×</button></p> : null}
     <section ref={messageScroll} data-page-scroll tabIndex={0} aria-label="对话历史" className={styles.messages} onScroll={event => { const area = event.currentTarget; followBottom.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80; priorScroll.current = { ...priorScroll.current, height: area.scrollHeight, top: area.scrollTop }; }}>
       <div className={styles.messageColumn}>

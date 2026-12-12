@@ -1,0 +1,19 @@
+[
+  "stream-cancel-refresh-recovery",
+  "unconfirmed-chat-can-be-closed-after-refresh",
+  "uncertain-submit-resolves-without-replay",
+  "chat-resolution-missing-id-rejected",
+  "chat-resolution-missing-id-rejected-mobile",
+  "chat-resolution-missing-id-admitted",
+  "chat-resolution-missing-id-admitted-mobile",
+  "chat-resolution-wrong-type",
+  "chat-resolution-wrong-run-session",
+  "chat-resolution-run-unavailable",
+  "chat-resolution-recheck-without-close",
+  "chat-resolution-missing-run-input",
+  "chat-resolution-late-lookup-keeps-manual-error",
+  "chat-resolution-late-lookup-keeps-new-request",
+  "chat-resolution-other-branch-keeps-draft",
+  "chat-resolution-wrong-run-id",
+  "chat-resolution-wrong-run-kind"
+]

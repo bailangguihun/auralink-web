@@ -14,19 +14,19 @@
 
 ## 五张参考图与实际截图
 
+以下链接打开 2026 年 10 月的助手界面截图。[evidence.json](evidence.json) 中的 `screenshots[].file` 相对于[截图归档目录](https://github.com/bailangguihun/auralink-web/tree/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment)。校验原图时，请用归档版本的文件与报告中的 `sha256` 比对。
+
 已读取 `Picture.zip` 全部五图，以及原前端 `public/index.html`、`public/styles.css`、`public/app.js`。未引入原 archive 的 `.env`、SQLite、server 或匿名 localStorage 会话逻辑。
 
 | 状态 | 参考文件 | 桌面实图 | 390px 实图 |
 | --- | --- | --- | --- |
-| 对话 | `24bc0ad9592f3256c97fbbc5a08ac36e.png` | [对话](conversation-desktop.png) | [对话](conversation-mobile.png) |
-| 会话纪要 | `913cfbb08e2d5058f5c6922e313a37ed.png` | [纪要](summary-desktop.png) | [纪要](summary-mobile.png) |
-| 输入历史 | `c91dc813e097701657f7f620a7326dad.jpg` | [输入历史](input-history-desktop.png) | [输入历史](input-history-mobile.png) |
-| 来源 | `75c2b1287e52b410578d56bed4a227f1.jpg` | [来源](sources-desktop.png) | [来源](sources-mobile.png) |
-| 模型菜单 | `b766b5a8778a0511e8f1479257b81ee2.jpg` | [模型](model-picker-desktop.png) | [模型](model-picker-mobile.png) |
+| 对话 | `24bc0ad9592f3256c97fbbc5a08ac36e.png` | [对话](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/conversation-desktop.png) | [对话](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/conversation-mobile.png) |
+| 会话纪要 | `913cfbb08e2d5058f5c6922e313a37ed.png` | [纪要](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/summary-desktop.png) | [纪要](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/summary-mobile.png) |
+| 输入历史 | `c91dc813e097701657f7f620a7326dad.jpg` | [输入历史](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/input-history-desktop.png) | [输入历史](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/input-history-mobile.png) |
+| 来源 | `75c2b1287e52b410578d56bed4a227f1.jpg` | [来源](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/sources-desktop.png) | [来源](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/sources-mobile.png) |
+| 模型菜单 | `b766b5a8778a0511e8f1479257b81ee2.jpg` | [模型](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/model-picker-desktop.png) | [模型](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/model-picker-mobile.png) |
 
-![桌面对话](conversation-desktop.png)
-
-补充：[手机会话导航](sessions-mobile.png)、[VisualViewport 440px 与展开输入/附件](keyboard-visual-viewport.png)、[流式回复](streaming.png)。截图是实际 Next 生产构建渲染，所有记录和模型均为隔离 fixture。截图文件摘要、构建身份和逐场景结果见 [evidence.json](evidence.json)。
+补充：[手机会话导航](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/sessions-mobile.png)、[VisualViewport 440px 与展开输入/附件](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/keyboard-visual-viewport.png)、[流式回复](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/assistant-ui-alignment/streaming.png)。截图是实际 Next 生产构建渲染，所有记录和模型均为隔离 fixture。截图文件摘要、构建身份和逐场景结果见 [evidence.json](evidence.json)。
 
 ## 验证结果
 

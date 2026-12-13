@@ -33,6 +33,8 @@ python3 -B -m unittest discover -s tests -p 'test_assistant_ci.py'
 
 评析样本由 AI 仓库维护。Web CI 固定 [v1 校验样本](tests/fixtures/critic-report-v1.json) 的 SHA-256。跨仓改动时按 [AI 联测说明](https://github.com/bailangguihun/auralink-ai-service/blob/main/critic-service/README.md#三仓评析样本) 对目标版本运行三仓检查。
 
+阶段性验收截图放在仓库外的任务目录或 CI 制品中。提交验收说明时，记录对应的提交、测试条件和截图存放位置。需要长期留存的截图请在 CI 制品到期前另行归档。
+
 ## 阶段发布
 
 在本仓库创建 `base=release`、`compare=main` 的 PR。Web CI 对主分支和发布分支 PR 执行 `Validate web application`，针对发布分支还执行 `Verify main-to-release promotion`，只允许本仓库的 `main` 晋级。

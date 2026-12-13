@@ -1,5 +1,7 @@
 # Knowledge isolated validation evidence
 
+These links open the screenshots archived with the October 2026 review. For the current interface, see [Knowledge full-data browsing](knowledge-full-data.md).
+
 ## Approved no-map candidate
 
 The current candidate removes map rendering and map transport while preserving
@@ -75,8 +77,8 @@ was recaptured at the same source/build after its layout settled, using
 
 | No-map candidate | Desktop | Narrow (390px) |
 | --- | --- | --- |
-| Painting statistics / geography | [Open](knowledge-review/painting-desktop-nomap.png) | [Open](knowledge-review/painting-mobile-nomap.png) |
-| Poetry graph / one-hop detail | [Open](knowledge-review/poetry-desktop-nomap.png) | [Open](knowledge-review/poetry-mobile-nomap.png) |
+| Painting statistics / geography | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/painting-desktop-nomap.png) | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/painting-mobile-nomap.png) |
+| Poetry graph / one-hop detail | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/poetry-desktop-nomap.png) | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/poetry-mobile-nomap.png) |
 
 These review images contain isolated synthetic painting counts and the existing
 poetry display. They contain no credentials, private annotations, production user
@@ -137,12 +139,8 @@ production records, private annotations or real user uploads appear in them.
 
 | View | Desktop | Narrow (390px) |
 | --- | --- | --- |
-| Painting statistics | [Open](knowledge-review/painting-desktop.png) | [Open](knowledge-review/painting-mobile.png) |
-| Poetry graph | [Open](knowledge-review/poetry-desktop.png) | [Open](knowledge-review/poetry-mobile.png) |
-
-![Painting statistics, isolated synthetic fixture](knowledge-review/painting-desktop.png)
-
-![Poetry graph, existing external snapshot](knowledge-review/poetry-desktop.png)
+| Painting statistics | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/painting-desktop.png) | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/painting-mobile.png) |
+| Poetry graph | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/poetry-desktop.png) | [Open](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-review/poetry-mobile.png) |
 
 ## Remaining release acceptance
 

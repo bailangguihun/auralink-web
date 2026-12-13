@@ -2,7 +2,7 @@
 
 基线：main `923e5b66cb24c4eabc725cd67d7608b3e51c7827`；已接受的助手 release `cb4af4c7f7f27e35408efd908a9688e28a963d0c` 与该 main 源码树相同。未改依赖/锁文件、工作流或后端合同。
 
-本目录只收录隔离的真实 Chromium 渲染截图。账号、画作、计数、消息和媒体均为合成夹具；**不是生产业务验收或网络性能测量**。无生产凭据、个人历史和付费调用。完整初始失败与复验记录保存在 migration stage `frontend-loading-experience-20261025T184131`，不改写旧失败。
+本页链接到 2026 年 10 月在隔离环境中用 Chromium 截取的页面。账号、画作、计数、消息和媒体均为合成夹具；**不是生产业务验收或网络性能测量**。无生产凭据、个人历史和付费调用。完整初始失败与复验记录保存在 migration stage `frontend-loading-experience-20261025T184131`，不改写旧失败。
 
 ## 重现
 
@@ -54,24 +54,22 @@ node tests/loading-experience.browser.mjs
 
 ## 五页桌面与 390px 图册
 
+[RESULT.json](RESULT.json) 中的 `screenshots[].file` 相对于[截图归档目录](https://github.com/bailangguihun/auralink-web/tree/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience)。校验原图时，请用归档版本的文件与报告中的 `sha256` 比对。
+
 | 页面 | 桌面读取中 | 桌面完成 | 390px读取中 | 390px完成 |
 | --- | --- | --- | --- | --- |
-|画廊|[查看](screenshots/desktop-gallery-loading.png)|[查看](screenshots/desktop-gallery-ready.png)|[查看](screenshots/mobile-gallery-loading.png)|[查看](screenshots/mobile-gallery-ready.png)|
-|知识库|[查看](screenshots/desktop-knowledge-loading.png)|[查看](screenshots/desktop-knowledge-ready.png)|[查看](screenshots/mobile-knowledge-loading.png)|[查看](screenshots/mobile-knowledge-ready.png)|
-|工坊|[查看](screenshots/desktop-studio-loading.png)|[查看](screenshots/desktop-studio-ready.png)|[查看](screenshots/mobile-studio-loading.png)|[查看](screenshots/mobile-studio-ready.png)|
-|助手|[查看](screenshots/desktop-assistant-loading.png)|[查看](screenshots/desktop-assistant-ready.png)|[查看](screenshots/mobile-assistant-loading.png)|[查看](screenshots/mobile-assistant-ready.png)|
-|个人页|[查看](screenshots/desktop-me-loading.png)|[查看](screenshots/desktop-me-ready.png)|[查看](screenshots/mobile-me-loading.png)|[查看](screenshots/mobile-me-ready.png)|
-
-![画廊桌面骨架](screenshots/desktop-gallery-loading.png)
-
-![助手工作区初始化](screenshots/desktop-assistant-loading.png)
+|画廊|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-gallery-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-gallery-ready.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-gallery-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-gallery-ready.png)|
+|知识库|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-knowledge-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-knowledge-ready.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-knowledge-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-knowledge-ready.png)|
+|工坊|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-studio-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-studio-ready.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-studio-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-studio-ready.png)|
+|助手|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-assistant-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-assistant-ready.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-assistant-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-assistant-ready.png)|
+|个人页|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-me-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/desktop-me-ready.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-me-loading.png)|[查看](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/mobile-me-ready.png)|
 
 ## 额外状态
 
-- [profile-independent-failure-retry-account-partial-error.png](screenshots/profile-independent-failure-retry-account-partial-error.png)
-- [studio-list-failure-keeps-editor-and-results-partial-failure.png](screenshots/studio-list-failure-keeps-editor-and-results-partial-failure.png)
-- [assistant-capability-read-failure-never-authorizes-model-unverified.png](screenshots/assistant-capability-read-failure-never-authorizes-model-unverified.png)
-- [assistant-storage-permission-clears-retained-usage-forbidden-usage.png](screenshots/assistant-storage-permission-clears-retained-usage-forbidden-usage.png)
-- [detail-and-image-loading-detail-skeleton.png](screenshots/detail-and-image-loading-detail-skeleton.png)
-- [gallery-independent-query-race-pagination.png](screenshots/gallery-independent-query-race-pagination.png)
-- [assistant-refresh-draft-scroll-drawers-retained-history.png](screenshots/assistant-refresh-draft-scroll-drawers-retained-history.png)
+- [个人中心部分数据读取失败与重试](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/profile-independent-failure-retry-account-partial-error.png)
+- [工坊列表读取失败时保留编辑器和结果](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/studio-list-failure-keeps-editor-and-results-partial-failure.png)
+- [助手能力读取失败时禁止生成](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/assistant-capability-read-failure-never-authorizes-model-unverified.png)
+- [助手存储权限失效后清除旧用量](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/assistant-storage-permission-clears-retained-usage-forbidden-usage.png)
+- [作品详情与图片加载骨架](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/detail-and-image-loading-detail-skeleton.png)
+- [画廊查询乱序与分页](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/gallery-independent-query-race-pagination.png)
+- [助手刷新后保留草稿、滚动和历史记录](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/loading-experience/screenshots/assistant-refresh-draft-scroll-drawers-retained-history.png)

@@ -21,12 +21,12 @@
 
 ## 评审截图
 
-前四张来自实际隔离API的合成统计；第五张仅为浏览器长标签/密集分类夹具。截图不代表生产数据。
+下列链接打开 2026 年 10 月的评审存档。前四张展示隔离 API 的合成统计，第五张用于检查密集分类和长标签的显示。
 
-- [桌面概览](knowledge-ui-review/painting-desktop-ui.png)
-- [窄屏概览](knowledge-ui-review/painting-mobile-clean-ui.png)
-- [展开说明](knowledge-ui-review/painting-explanation-ui.png)
-- [全宽意象及成对情感图](knowledge-ui-review/painting-lower-ui.png)
-- [密集长标签及数值表夹具](knowledge-ui-review/dense-mobile-ui.png)
+- [桌面概览](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-ui-review/painting-desktop-ui.png)
+- [窄屏概览](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-ui-review/painting-mobile-clean-ui.png)
+- [展开说明](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-ui-review/painting-explanation-ui.png)
+- [全宽意象及成对情感图](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-ui-review/painting-lower-ui.png)
+- [密集长标签及数值表夹具](https://github.com/bailangguihun/auralink-web/blob/a6d6a82b6bb6a08536d9f15e7972af4be73c1b3e/docs/knowledge-ui-review/dense-mobile-ui.png)
 
 发布仍需新PR owner review与正常发布协调；合并main不是部署。此UI没有新的Core/Deploy依赖或配置要求。若需撤销展示调整，按正常前端版本回退即可，不回退数据库/媒体或重新导入数据。

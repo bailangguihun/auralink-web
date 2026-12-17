@@ -436,7 +436,7 @@ async function loadArchives(nextKind) {
   } catch (error) {
     if (!ready() || context.isCancelled(error)) return;
     root.textContent = error.message === '接口不存在'
-      ? '当前后台尚未加载作品档案功能。请重启国画社区 3.0，再重新加载。'
+      ? '作品档案服务暂未开通，请稍后重试。'
       : error.message;
     const retry = document.createElement('button');
     retry.type = 'button';

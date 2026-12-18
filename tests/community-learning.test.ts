@@ -58,3 +58,12 @@ test("assistant handoffs contain only explicit user-selected content, IDs, and a
   assert.equal(readCommunityHandoff(saved, "2", now), null);
   assert.equal(readCommunityHandoff(saved, "1", now + 61 * 60 * 1000), null);
 });
+
+test("growth workspace retains its module when switching filters or returning from a record", () => {
+  const filters = communityFilters("?module=growth&view=mine&kind=artwork");
+  assert.equal(filters.module, "growth");
+  assert.equal(filters.view, "mine");
+  const href = communityHref({ ...filters, view: "all", kind: "" });
+  assert.equal(href, "/community?module=growth&view=all&kind=");
+  assert.equal(readCommunityReturn(JSON.stringify({ href, scrollY: 15 }))?.href, href);
+});

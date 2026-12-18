@@ -285,3 +285,6 @@
   .community-critique-controls { gap: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .community-image-trigger > span { transition: none; } }
+
+.community-growth-entry-heading { display: grid; gap: 10px; margin: 0 0 24px; }
+main.community-page { width: min(100% - 32px, 1380px); margin: 100px auto 40px; }

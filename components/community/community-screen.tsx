@@ -32,10 +32,10 @@ export function CommunityScreen({ postId, initialPaintingId = null, initialSearc
   return <>
     {actions.message ? <p role="status" className="community-notice">{actions.message}</p> : null}
     {actions.pending ? <div className="community-notice">{actions.sending ? <span><PendingIndicator />正在保存，请稍候。</span> : <><span>有一项操作需要核对结果。</span><button className="text-button" type="button" onClick={() => void actions.check()}>核对操作结果</button></>}</div> : null}
-    {capability.loading && !capability.data ? <CommunityLoading /> : capability.error ? <StatePanel kind="unavailable" title="社区暂时不可用" description={capability.error} actionLabel="重新连接社区" onAction={capability.retry} /> : !enabled || !props ? <StatePanel kind="unavailable" title="社区暂未开放" description="暂时无法确认当前账号的社区访问能力。" /> : postId ? <CommunityDetail key={postId} postId={postId} actions={actions} capabilities={props.capabilities} /> : <>
+    {capability.loading && !capability.data ? <CommunityLoading /> : capability.error ? <StatePanel kind="unavailable" title="社区暂时不可用" description={capability.error} actionLabel="重新连接社区" onAction={capability.retry} /> : !enabled || !props ? <StatePanel kind="unavailable" title="社区暂未开放" description="暂时无法确认当前账号的社区访问能力。" /> : filters.module === "growth" && !props.capabilities.growth ? <StatePanel kind="unavailable" title="作品成长档案暂未开放" description="当前服务还没有开放作品成长功能。" /> : postId ? <CommunityDetail key={postId} postId={postId} actions={actions} capabilities={props.capabilities} growthWorkspace={filters.module === "growth"} /> : <>
       <div className="community-layout"><CommunitySidebar {...props} />
         {filters.tab === "notifications" && props.capabilities.notifications ? <CommunityNotifications {...props} /> : filters.tab === "cases" && props.capabilities.cases ? <CommunityCases {...props} /> : <CommunityFeed {...props} />}
-        <CommunityComposer actions={actions} capabilities={props.capabilities} initialPaintingId={initialPaintingId} />
+        <CommunityComposer actions={actions} capabilities={props.capabilities} initialPaintingId={initialPaintingId} growthWorkspace={filters.module === "growth"} />
       </div>
     </>}
   </>;

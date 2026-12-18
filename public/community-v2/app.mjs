@@ -270,9 +270,10 @@ async function loadArchives(nextKind) {
   const root = document.querySelector('#archive-content');
   const create = document.querySelector('#archive-create');
   root.textContent = '正在加载…';
+  create.hidden = false;
   create.disabled = true;
   try {
-    const {fields,items} = (await api('/api/archives')).data;
+    const {fields,items,canReview} = (await api('/api/archives')).data;
     if (!ready()) return;
     create.disabled = false;
     const ownProfile = items.find(row => row.owner === current.id && row.kind === 'personal');
@@ -293,6 +294,7 @@ async function loadArchives(nextKind) {
       };
     }
     function edit(kind,record) {
+      create.hidden = true;
       root.innerHTML = '<form class="growth-card form"><h3></h3></form>';
       const form = root.firstElementChild;
       form.dataset.archiveKind = kind;
@@ -332,13 +334,13 @@ async function loadArchives(nextKind) {
         label.append(input);
         form.append(label);
       }
-      let image = record?.image || '';
+      let uploadedFile, uploadedURL;
       const file = document.createElement('input');
       if (kind !== 'personal') {
         const label = document.createElement('label');
-        label.textContent = image?'更换作品原图':'作品原图';
+        label.textContent = record?.image?'更换作品原图':'作品原图';
         file.type='file'; file.accept='image/jpeg,image/png,image/gif,image/webp';
-        file.required = kind==='work' && !image;
+        file.required = kind==='work' && !record?.image;
         if (kind === 'master') label.classList.add('archive-optional');
         file.onchange=()=>{if(kind==='work' && file.files[0]) form.elements['高清原图文件名'].value=file.files[0].name;};
         label.append(file);form.append(label);
@@ -364,6 +366,7 @@ async function loadArchives(nextKind) {
       form.append(actions, back);
       form.onsubmit = async event => {
         event.preventDefault();
+        if (!ready() || !root.contains(form) || back.disabled) return;
         const destination = event.submitter?.dataset.destination || destinations[0][0];
         const buttons = actions.querySelectorAll('button');
         buttons.forEach(button => { button.disabled = true; });
@@ -374,7 +377,14 @@ async function loadArchives(nextKind) {
           const profileUnchanged = kind === 'personal' && record && record.status !== 'returned'
             && Object.entries(values).every(([key, value]) => value.trim() === (record.values[key] || ''));
           if (!profileUnchanged) {
-            if (file.files?.[0]) image = await uploadFile(file.files[0], 'image');
+            const selected = file.files?.[0];
+            if (selected && selected !== uploadedFile) {
+              uploadedURL = await uploadFile(selected, 'image');
+              uploadedFile = selected;
+            }
+            if (!ready() || !root.contains(form)) return;
+            if (selected !== file.files?.[0]) throw new Error('图片已更换，请核对后重新提交。');
+            const image = selected ? uploadedURL : record?.image || '';
             await api('/api/archives', {
               method: 'POST',
               body: JSON.stringify({kind, id:record?.id, revision:record?.revision, values, image})
@@ -422,7 +432,7 @@ async function loadArchives(nextKind) {
         ${profile ? `<h4>${archiveTypes[row.kind]}</h4>` : ''}
         ${renderValues(row.values)}
         ${row.owner === current.id ? `<button class="secondary inline" data-edit="${row.id}">编辑</button>` : ''}
-        ${current.role === 'admin' && row.status === 'pending' ? `<button data-review="${row.id}" value="published">通过并发表</button><button data-review="${row.id}" value="returned">退回修改</button>` : ''}
+        ${canReview && row.status === 'pending' ? `<button data-review="${row.id}" value="published">通过并发表</button><button data-review="${row.id}" value="returned">退回修改</button>` : ''}
         </div>
       </details>`;
     }).join('');

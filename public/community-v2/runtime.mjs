@@ -145,7 +145,7 @@ export async function mountCommunity(host, options) {
  backdrop.addEventListener('click',closeMenu);
  body.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();});
  const params=new URLSearchParams(globalThis.location.search);
- const views=['home','rooms','create','mine','favorites','coins','notifications','tags','profile','admin'];
+ const views=['home','rooms','create','mine','favorites','coins','notifications','tags','profile','admin','archives'];
  const initialView=views.includes(params.get('view'))?params.get('view'):'home';
  const context={document,window:instanceWindow,fetch,location:globalThis.location,setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame,cancelAnimationFrame,
   disposed:inactive,isCancelled,runTask,guardEvent,assertCurrent,signal:controller.signal,

@@ -15,6 +15,11 @@ async function proxy(request:Request,context:{params:Promise<{path:string[]}>}){
  if(authorization&&!/^Bearer [^\s,]{1,8192}$/.test(authorization))return failure(401,"登录凭证无效");
  const forwarded=new Headers();
  for(const name of ["authorization","content-type","content-length","range","x-request-id","x-file-name","x-deepseek-key","x-deepseek-model"]){const value=request.headers.get(name);if(value)forwarded.set(name,value);}
+ // The preview proxy fixes Host and strips client-supplied scope headers.
+ if (process.env.NEXT_PUBLIC_API_BASE_URL === "https://preview.artlive.top" ||
+     request.headers.get("host")?.split(":")[0] === "preview.artlive.top") {
+  forwarded.set("x-artlive-preview", "1");
+ }
  const browserOrigin=request.headers.get("origin");
  // Next's URL uses the internal listener behind the production proxy. The
  // Community gateway validates the unchanged Origin against COMMUNITY_WEB_ORIGIN.

@@ -12,7 +12,7 @@ export default async function CommunityPage({ searchParams }: { searchParams: Pr
     const postId = typeof query.post === "string" && /^[0-9a-f-]{36}$/i.test(query.post) ? query.post : undefined;
     if (!search.has("view")) search.set("view", "mine");
     if (!search.has("kind")) search.set("kind", "artwork");
-    return <main className="community-page"><div className="community-growth-entry-heading"><a href="/community">← 返回社区</a><h1>个人作品成长档案</h1></div><CommunityScreen postId={postId} initialSearch={search.toString()} /></main>;
+    return <main className="community-page"><div className="community-growth-entry-heading"><a href="/community">← 返回社区</a><h1>个人作品成长档案</h1></div><CommunityScreen key={postId || "growth-feed"} postId={postId} initialSearch={search.toString()} /></main>;
   }
   return <main className="community-v2-page"><CommunityV2Screen /></main>;
 }

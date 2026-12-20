@@ -42,7 +42,7 @@ export function CommunityComposer({ capabilities, actions, initialPaintingId, gr
   const completedPost = actions.lastResult?.kind === "post" ? actions.lastResult.postId : undefined;
   useEffect(() => {
     if (!completedPost || consumed.current === completedPost) return;
-    consumed.current = completedPost; sessionStorage.removeItem(communityDraftKey(actorId)); setDraft(emptyCommunityDraft());
+    consumed.current = completedPost; sessionStorage.removeItem(communityDraftKey(actorId)); setDraft({ ...emptyCommunityDraft(), kind: growthWorkspace ? "artwork" : "discussion" });
     router.push(growthWorkspace ? "/community?module=growth&post=" + encodeURIComponent(completedPost) : "/community/posts/" + completedPost);
   }, [completedPost, actorId, router, growthWorkspace]);
   const referenceLoader = useCallback((signal: AbortSignal) => communityApi.reference(token!, draft.paintingId!, signal), [token, draft.paintingId]);
@@ -55,7 +55,7 @@ export function CommunityComposer({ capabilities, actions, initialPaintingId, gr
   const field = <K extends keyof CommunityDraft>(key: K, value: CommunityDraft[K]) => setDraft(old => ({ ...old, [key]: value }));
   const importHandoff = () => {
     if (!incoming) return;
-    setDraft({ ...emptyCommunityDraft(), content: incoming.text, title: incoming.title || "", source: "来自国画助手 · 经本人编辑发布" });
+    setDraft({ ...emptyCommunityDraft(), kind: growthWorkspace ? "artwork" : "discussion", content: incoming.text, title: incoming.title || "", source: "来自国画助手 · 经本人编辑发布" });
     sessionStorage.removeItem(communityHandoffKey(actorId)); setIncoming(null);
   };
   return <aside className={`community-composer glass-panel${expanded ? " is-expanded" : ""}`}>
@@ -81,7 +81,7 @@ export function CommunityComposer({ capabilities, actions, initialPaintingId, gr
       {draft.paintingId ? <div className="community-source">{reference.loading ? <LoadingStatus label="正在核对原作" /> : reference.error ? <StatePanel compact kind="error" title="原作暂不可引用" description={reference.error} actionLabel="重新核对原作" onAction={reference.retry} /> : reference.data ? <CommunityReference value={reference.data} /> : null}<button className="text-button" type="button" disabled={actions.busy} onClick={() => field("paintingId", null)}>移除引用</button></div> : null}
       {draft.source ? <p className="community-field-hint">{draft.source}</p> : null}
       <button className="button button-primary button-wide" type="submit" disabled={disabled}>{actions.sending ? <PendingIndicator /> : null}{draft.kind === "artwork" && capabilities.growth ? (growthWorkspace ? "创建作品成长档案" : "发布作品求助") : "发布帖子"}<span aria-hidden> ↗</span></button>
-      <div className="community-draft-status"><small role="status">{draftStatus}</small><button className="text-button" type="button" disabled={actions.busy} onClick={() => { setDraft(emptyCommunityDraft()); sessionStorage.removeItem(communityDraftKey(actorId)); }}>清空草稿</button></div>
+      <div className="community-draft-status"><small role="status">{draftStatus}</small><button className="text-button" type="button" disabled={actions.busy} onClick={() => { setDraft({ ...emptyCommunityDraft(), kind: growthWorkspace ? "artwork" : "discussion" }); sessionStorage.removeItem(communityDraftKey(actorId)); }}>清空草稿</button></div>
     </form>{picker ? <CommunityGalleryPicker onClose={() => setPicker(false)} onSelect={id => { field("paintingId", id); setPicker(false); }} /> : null}
   </aside>;
 }

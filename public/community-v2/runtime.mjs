@@ -32,6 +32,18 @@ export async function mountCommunity(host, options) {
  root.innerHTML='';
  const style=globalThis.document.createElement('style');style.textContent=assets[1]+'\n'+assets[2]+'\n'+assets[3];
  const body=globalThis.document.createElement('div');body.className='reference-body';body.innerHTML=assets[0];root.append(style,body);
+ if (options.guohuaUrl && URL.canParse(options.guohuaUrl)) {
+  const url = new URL(options.guohuaUrl);
+  const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol === 'https:' || local) && !url.username && !url.password) {
+   const link = globalThis.document.createElement('a');
+   link.className = 'secondary inline';
+   link.href = url.href;
+   link.textContent = '国画社区 3.0';
+   link.referrerPolicy = 'no-referrer';
+   body.querySelector('.community-archive-entry')?.append(link);
+  }
+ }
  const document=new Proxy(globalThis.document,{get(target,key){
   if(key==='body')return body;
   if(key==='querySelector'||key==='querySelectorAll')return body[key].bind(body);

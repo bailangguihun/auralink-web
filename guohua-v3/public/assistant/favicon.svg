@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#9d3d2d"/>
+  <path d="M17 15h30v34H17z" fill="none" stroke="#f7f1e6" stroke-width="3"/>
+  <text x="32" y="42" text-anchor="middle" font-size="30" fill="#f7f1e6" font-family="serif">画</text>
+</svg>

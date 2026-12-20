@@ -48,7 +48,7 @@ function Comments({ post, growth, actions, enabled }: { post: CommunityPost; gro
     <nav className="pagination" aria-label="评论分页"><button className="button" type="button" disabled={!page || read.loading || actions.busy} onClick={() => setPage(value => value - 1)}>上一页</button><span>第 {page + 1} 页</span><button className="button" type="button" disabled={!read.data?.hasNext || read.loading || actions.busy} onClick={() => setPage(value => value + 1)}>下一页</button></nav>
   </section>;
 }
-export function CommunityDetail({ postId, actions, capabilities }: { postId: string; actions: CommunityActions; capabilities: CommunityCapabilities }) {
+export function CommunityDetail({ postId, actions, capabilities, growthWorkspace = false }: { postId: string; actions: CommunityActions; capabilities: CommunityCapabilities; growthWorkspace?: boolean }) {
   const { token, user } = useSession(); const router = useRouter(); const [editing, setEditing] = useState(false), [back, setBack] = useState("/community");
   const revision = actions.revision;
   const deleted = actions.lastResult?.kind === "delete" && actions.lastResult.postId === postId;
@@ -56,7 +56,9 @@ export function CommunityDetail({ postId, actions, capabilities }: { postId: str
   const read = useReadResource("community-post:" + postId, loader, !deleted, 30_000);
   const growthLoader = useCallback((signal: AbortSignal) => { void revision; return communityApi.growth(token!, postId, signal); }, [token, postId, revision]);
   const growth = useReadResource("community-growth:" + postId, growthLoader, !deleted && capabilities.growth && read.data?.kind === "artwork");
-  useEffect(() => { setBack(readCommunityReturn(sessionStorage.getItem(communityReturnKey(String(user?.id))))?.href || "/community"); }, [user?.id]);
+  useEffect(() => { const saved = readCommunityReturn(sessionStorage.getItem(communityReturnKey(String(user?.id))))?.href;
+    setBack(growthWorkspace ? (saved?.includes("module=growth") ? saved : "/community?module=growth&view=mine&kind=artwork") : saved || "/community");
+  }, [user?.id, growthWorkspace]);
   useEffect(() => { if (deleted) router.replace(back); }, [deleted, router, back]);
   const toAssistant = () => {
     const post = read.data; if (!post) return;

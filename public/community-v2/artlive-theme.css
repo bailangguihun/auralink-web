@@ -253,3 +253,6 @@ input:disabled { background:var(--bg-strong,#ece3d5); }
   padding-top: 14px;
   border-top: 1px solid rgba(128,128,128,.25);
 }
+
+.community-archive-entry { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.community-archive-entry a { text-decoration: none; display: inline-flex; align-items: center; }

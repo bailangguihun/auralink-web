@@ -1,0 +1,197 @@
+/* Shared visual language inspired by https://merrier.wang/zhui/.
+   These styles adapt the existing native controls; no React runtime is required. */
+:root {
+  --ui-paper: #f7f1e6;
+  --ui-surface: #fffdf8;
+  --ui-ink: #17191d;
+  --ui-muted: #74706a;
+  --ui-seal: #b73528;
+  --ui-seal-dark: #922b22;
+  --ui-seal-soft: #f5e6e1;
+  --ui-line: rgba(49, 40, 30, .12);
+  --ui-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --ui-sans: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --ui-shadow: 0 18px 54px rgba(50, 36, 25, .07);
+  --ui-radius: 20px;
+  --ui-header-height: 80px;
+  --ink: var(--ui-ink);
+  --paper: var(--ui-paper);
+  --paper-2: #eee7dc;
+  --card: var(--ui-surface);
+  --muted: var(--ui-muted);
+  --line: #ded6c9;
+  --red: var(--ui-seal);
+  --seal: var(--ui-seal);
+  --jade: #67745b;
+  --brown: var(--ui-seal);
+}
+
+body.zhui-theme {
+  color: var(--ui-ink);
+  font-family: var(--ui-sans);
+  background:
+    radial-gradient(ellipse at 88% 0, rgba(183, 53, 40, .075), transparent 38%),
+    repeating-linear-gradient(125deg, rgba(70, 49, 29, .015) 0 1px, transparent 1px 7px),
+    var(--ui-paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+.zhui-theme ::selection { background: #ead0c6; color: var(--ui-ink); }
+.zhui-theme h1, .zhui-theme h2, .zhui-theme h3 { font-family: var(--ui-serif); }
+.zhui-theme button, .zhui-theme a, .zhui-theme input, .zhui-theme textarea, .zhui-theme select {
+  -webkit-tap-highlight-color: transparent;
+}
+.zhui-theme button, .zhui-theme a {
+  transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.zhui-theme :is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--ui-seal);
+  outline-offset: 4px;
+}
+.zhui-theme button:disabled { cursor: not-allowed; }
+.zhui-theme input[type="checkbox"], .zhui-theme input[type="radio"] { accent-color: var(--ui-seal); }
+
+/* One header for every page, including the assistant workspace. */
+.zhui-theme .topbar {
+  height: var(--ui-header-height);
+  min-height: var(--ui-header-height);
+  padding: 0 max(28px, calc((100% - 1240px) / 2));
+  gap: 52px;
+  background: rgba(251, 247, 239, .94);
+  border-bottom: 1px solid var(--ui-line);
+  box-shadow: 0 3px 20px rgba(57, 42, 28, .025);
+  backdrop-filter: blur(16px);
+}
+.zhui-theme .brand, .zhui-theme .brand-button {
+  padding: 0;
+  gap: 11px;
+  color: var(--ui-ink);
+  font-family: var(--ui-serif);
+  font-size: 23px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.zhui-theme .brand strong { font: inherit; letter-spacing: .05em; }
+.zhui-theme .brand-button > span:last-child { letter-spacing: .05em; }
+.zhui-theme .brand-seal, .zhui-theme .seal.small {
+  width: 38px;
+  height: 42px;
+  border-radius: 10px 8px 11px 7px;
+  color: #fff8ed;
+  background: linear-gradient(155deg, #c24b3b, #a62f24);
+  box-shadow: inset 0 0 0 3px rgba(255, 248, 237, .12), 0 5px 12px rgba(162, 47, 37, .13);
+  font: 24px KaiTi, STKaiti, serif;
+}
+.zhui-theme .topbar nav { align-self: stretch; align-items: stretch; gap: 26px; height: auto; }
+.zhui-theme .topbar nav > a, .zhui-theme .topbar nav > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #716c64;
+  font: 14px var(--ui-sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.zhui-theme .topbar nav > :is(a, button)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 15px;
+  width: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--ui-seal);
+  transform: translateX(-50%);
+  transition: width .18s ease;
+}
+.zhui-theme .topbar nav > :is(a, button):hover { color: var(--ui-seal); }
+.zhui-theme .topbar nav > .active { color: var(--ui-seal); font-weight: 600; }
+.zhui-theme .topbar nav > .active::after { width: 18px; }
+.zhui-theme .user-menu { gap: 18px; }
+.zhui-theme .topbar .avatar.mini, .zhui-theme .topbar .profile {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(183, 53, 40, .16);
+  color: var(--ui-seal);
+  background: var(--ui-seal-soft);
+  font: 16px var(--ui-serif);
+}
+.zhui-theme .topbar .text-button, .zhui-theme .logout-button { color: #766c62; font-size: 13px; }
+.zhui-theme .topbar .text-button:hover, .zhui-theme .logout-button:hover { color: var(--ui-seal); }
+
+/* Shared native form controls retain their existing events and semantics. */
+.zhui-theme .primary {
+  min-height: 44px;
+  padding: 12px 22px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: var(--ui-seal);
+  color: #fffaf3;
+  box-shadow: 0 5px 12px rgba(153, 42, 31, .1);
+  font-size: 14px;
+  font-weight: 600;
+}
+.zhui-theme .primary:hover { background: var(--ui-seal-dark); box-shadow: 0 7px 16px rgba(153, 42, 31, .16); }
+.zhui-theme .primary:disabled { background: #d5b8ae; box-shadow: none; }
+.zhui-theme .primary.compact { min-height: 40px; padding: 9px 16px; }
+.zhui-theme .secondary {
+  border: 1px solid var(--ui-line);
+  border-radius: 11px;
+  background: rgba(255, 253, 248, .7);
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+.zhui-theme .secondary:hover { background: #fffdf8; border-color: rgba(183, 53, 40, .35); color: var(--ui-seal); }
+.page-community :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]) {
+  min-height: 44px;
+  border: 1px solid #ddd4c8;
+  border-radius: 10px;
+  background: rgba(255, 253, 248, .85);
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+.page-community :is(input, textarea, select):focus {
+  border-color: rgba(183, 53, 40, .5);
+  box-shadow: 0 0 0 3px rgba(183, 53, 40, .07);
+}
+.zhui-theme ::placeholder { color: #a39a8e; opacity: 1; }
+.zhui-theme .eyebrow { color: var(--ui-seal); font-size: 10px; font-weight: 600; letter-spacing: .18em; }
+.zhui-theme .muted { color: var(--ui-muted); }
+.zhui-theme dialog {
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-line);
+  border-radius: 22px;
+  background: var(--ui-surface);
+  box-shadow: 0 24px 100px rgba(32, 24, 17, .22);
+}
+.zhui-theme dialog::backdrop { background: rgba(34, 28, 23, .36); backdrop-filter: blur(4px); }
+.zhui-theme .notice { top: 22px; border: 1px solid #cfdbcb; border-radius: 12px; box-shadow: var(--ui-shadow); }
+.zhui-theme .notice.error { color: #8b241a; border-color: #dfb6ad; background: #f8e8e1; }
+
+@media (max-width: 1100px) {
+  .zhui-theme .topbar { gap: 30px; }
+  .zhui-theme .topbar nav { gap: 22px; }
+}
+@media (max-width: 860px) {
+  :root { --ui-header-height: 124px; }
+  .zhui-theme .topbar { padding: 12px 5%; gap: 0 14px; align-content: space-between; }
+  .zhui-theme .brand, .zhui-theme .brand-button { font-size: 21px; }
+  .zhui-theme .brand-seal, .zhui-theme .seal.small { width: 32px; height: 36px; font-size: 22px; }
+  .zhui-theme .topbar nav { height: 46px; gap: 24px; scrollbar-width: none; }
+  .zhui-theme .topbar nav::-webkit-scrollbar { display: none; }
+  .zhui-theme .topbar nav > :is(a, button)::after { bottom: 2px; }
+  .zhui-theme .topbar nav > a, .zhui-theme .topbar nav > button { font-size: 14px; }
+  .zhui-theme .user-menu { gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zhui-theme *, .zhui-theme *::before, .zhui-theme *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

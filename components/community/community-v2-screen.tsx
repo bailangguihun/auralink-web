@@ -11,7 +11,7 @@ const CommunityLearningDialog=dynamic(()=>import('./community-learning-dialog'),
 type CommunityRuntime = {
  mountCommunity(host:HTMLElement, options:{
   token:string; actorId:string; isCurrent:()=>boolean; signOut:()=>void;
-  openGrowth:(id:string)=>void; onShellReady:()=>void; onShellError:()=>void;
+  guohuaUrl?:string; openGrowth:(id:string)=>void; onShellReady:()=>void; onShellError:()=>void;
   present:(root:HTMLElement,ready:()=>boolean,regions:HTMLElement[])=>()=>void;
  }):Promise<()=>void>;
 };
@@ -27,7 +27,7 @@ export function CommunityV2Screen(){
   const url="/community-v2/runtime.mjs";
   void (import(/* webpackIgnore: true */ url) as Promise<CommunityRuntime>).then(async runtime=>{
    if(cancelled)return;
-   const dispose=await runtime.mountCommunity(element,{token,actorId:String(user?.id||""),isCurrent:()=>!cancelled&&isCurrentSession(sessionIdentity),signOut:()=>{signOutIfCurrent(sessionIdentity);},openGrowth:setGrowth,
+   const dispose=await runtime.mountCommunity(element,{token,guohuaUrl:process.env.NEXT_PUBLIC_GUOHUA_V3_URL,actorId:String(user?.id||""),isCurrent:()=>!cancelled&&isCurrentSession(sessionIdentity),signOut:()=>{signOutIfCurrent(sessionIdentity);},openGrowth:setGrowth,
     onShellReady:()=>{if(!cancelled&&isCurrentSession(sessionIdentity))setShell("ready");},
     onShellError:()=>{if(!cancelled&&isCurrentSession(sessionIdentity))setShell("error");},
     present:(root,ready,regions)=>{

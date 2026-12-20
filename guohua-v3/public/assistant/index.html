@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="中国画、书法、诗词与艺术史问答助手" />
+  <title>墨韵助手</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/navigation.css" />
+  <link rel="stylesheet" href="/zhui-theme.css" />
+  <link rel="stylesheet" href="/assistant/zhui-theme.css" />
+</head>
+<body class="zhui-theme page-assistant">
+  <div class="ink-wash" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="返回墨韵社区首页">
+      <span class="brand-seal" aria-hidden="true">墨</span>
+      <strong>墨韵助手</strong>
+    </a>
+    <nav aria-label="主导航">
+      <a class="active" href="/assistant/" aria-current="page">助手</a>
+      <a href="/">社区</a>
+      <a href="/?view=cases">案例库</a>
+      <a href="/?view=rooms">讨论房间</a>
+      <a href="/?view=create">发布</a>
+      <a href="/?view=mine">我的</a>
+    </nav>
+    <div class="user-menu">
+      <button id="assistantProfile" class="profile" aria-label="个人中心" onclick="location.href='/?view=mine'">墨</button>
+      <button id="assistantLogout" class="logout-button" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <aside id="conversationSidebar" class="sidebar" aria-label="会话历史">
+      <button id="sidebarClose" class="sidebar-close" type="button" aria-label="关闭会话列表">×</button>
+      <div class="studio-heading"><span>我的书斋</span><small>YOUR STUDIO</small></div>
+      <button id="newChat" class="new-chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+        新建会话
+      </button>
+      <div class="history-title">会话历史</div>
+      <div id="historyList" class="history-list"></div>
+      <button id="processRecords" class="process-records" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
+        <span>创作过程数据</span>
+        <b id="processCount">0</b>
+      </button>
+      <button id="clearHistory" class="clear-history">清空记录</button>
+      <p class="studio-note">留住每一笔灵感，<br />看见每一次成长。</p>
+    </aside>
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <section class="chat-card" aria-label="中国画问答">
+      <div class="context-toggles">
+        <button id="historyToggle" class="sources-toggle history-toggle" type="button" aria-label="打开会话列表" aria-expanded="false" aria-controls="conversationSidebar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>会话</span>
+        </button>
+        <button id="summaryToggle" class="sources-toggle" type="button" aria-expanded="false" aria-controls="summaryPanel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+          <span>实时纪要</span>
+          <b id="summaryTurnCount" aria-label="已整理轮次">0</b>
+        </button>
+        <button id="inputHistoryToggle" class="sources-toggle" type="button" aria-expanded="false" aria-controls="inputHistoryPanel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><path d="m3 16 5-5 4 4 3-3 6 6M16 8h.01"/></svg>
+          <span>输入历史</span>
+          <b id="inputAssetsCount" aria-label="输入素材数量">0</b>
+        </button>
+        <button id="sourcesToggle" class="sources-toggle" type="button" aria-expanded="false" aria-controls="sourcesPanel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M4 5.5v15M8 7h8M8 11h7"/></svg>
+          <span>资料来源</span>
+          <b id="sourcesCount" aria-label="来源数量">0</b>
+        </button>
+      </div>
+      <aside id="summaryPanel" class="sources-panel summary-panel" aria-label="实时会话纪要" aria-hidden="true">
+        <div class="sources-head">
+          <div><small>LIVE NOTES</small><h2>实时会话纪要</h2></div>
+          <button id="summaryClose" type="button" aria-label="关闭实时会话纪要">×</button>
+        </div>
+        <p class="summary-description">每轮问答完成后自动更新，提炼关键要点、结论、行动项与待确认问题。</p>
+        <div id="summaryStatus" class="summary-status" aria-live="polite"></div>
+        <article id="summaryContent" class="summary-content"></article>
+        <div class="summary-actions">
+          <button id="summaryRefresh" type="button">重新整理</button>
+          <button id="summaryCopy" type="button">复制纪要</button>
+        </div>
+      </aside>
+      <aside id="inputHistoryPanel" class="sources-panel" aria-label="输入历史" aria-hidden="true">
+        <div class="sources-head">
+          <div><small>INPUT HISTORY</small><h2>输入历史</h2></div>
+          <button id="inputHistoryClose" type="button" aria-label="关闭输入历史">×</button>
+        </div>
+        <p id="inputAssetsHint" class="sources-hint">开始对话后，这里会按轮次汇总你的文字与图片输入。</p>
+        <div id="inputAssetsList" class="input-assets-list"></div>
+      </aside>
+      <aside id="sourcesPanel" class="sources-panel" aria-label="资料来源" aria-hidden="true">
+        <div class="sources-head">
+          <div><small>REFERENCES</small><h2>资料来源</h2></div>
+          <button id="sourcesClose" type="button" aria-label="关闭资料来源">×</button>
+        </div>
+        <p id="sourcesHint" class="sources-hint">开始对话后，这里会按问答轮次保留每次回答的资料来源。标注“开放资料”的内容仅供参考，不代表权威数据库记录。</p>
+        <div id="sourcesList" class="sources-list"></div>
+      </aside>
+      <aside id="processPanel" class="process-panel" aria-label="创作过程数据集" aria-hidden="true">
+        <div class="process-head">
+          <div><small>CREATION DATASET</small><h2>创作过程数据</h2></div>
+          <button id="processClose" type="button" aria-label="关闭创作过程数据">×</button>
+        </div>
+        <p class="process-description">平台按问答轮次自动整理创作记录，数据仅保存在当前浏览器。</p>
+        <div class="process-stats">
+          <article><strong id="processSessionCount">0</strong><span>创作会话</span></article>
+          <article><strong id="processTurnCount">0</strong><span>问答轮次</span></article>
+          <article><strong id="processStageCount">0</strong><span>涉及阶段</span></article>
+        </div>
+        <label class="process-filter">查看会话
+          <select id="processSessionFilter" aria-label="筛选创作会话"></select>
+        </label>
+        <div id="processTimeline" class="process-timeline"></div>
+        <div class="process-actions">
+          <button id="exportProcessJson" type="button">导出 JSON</button>
+          <button id="exportProcessCsv" type="button">导出 CSV</button>
+        </div>
+      </aside>
+      <div id="sourcesBackdrop" class="sources-backdrop" aria-hidden="true"></div>
+      <div id="processBackdrop" class="process-backdrop" aria-hidden="true"></div>
+      <div id="welcome" class="welcome">
+        <div class="assistant-seal" aria-hidden="true"><span>问</span><span>墨</span></div>
+        <span class="assistant-eyebrow">A CONVERSATION WITH ART</span>
+        <h1>中国画助手</h1>
+        <p>关于国画、书法、诗词与艺术史，都可以问我。</p>
+        <div class="suggestions" aria-label="问题示例">
+          <button data-prompt="水墨画常用的基本技法有哪些？"><span class="suggestion-index" aria-hidden="true">01</span><span>水墨画技法</span><span class="suggestion-arrow" aria-hidden="true">↗</span></button>
+          <button data-prompt="请推荐几幅适合入门临摹的中国画。"><span class="suggestion-index" aria-hidden="true">02</span><span>临摹推荐</span><span class="suggestion-arrow" aria-hidden="true">↗</span></button>
+          <button data-prompt="文房四宝应该如何挑选和保养？"><span class="suggestion-index" aria-hidden="true">03</span><span>文房四宝</span><span class="suggestion-arrow" aria-hidden="true">↗</span></button>
+          <button data-prompt="中国画与西方绘画的核心差异是什么？"><span class="suggestion-index" aria-hidden="true">04</span><span>中西对比</span><span class="suggestion-arrow" aria-hidden="true">↗</span></button>
+        </div>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <div class="composer-wrap">
+        <p><span class="recording-indicator"><i></i>创作问答自动记录</span> · 回答内容由 AI 生成，请结合可靠资料审慎判断。</p>
+        <div id="modelStatus" class="model-status" role="status" hidden><span id="modelStatusText"></span><button id="retryModels" type="button">重新检测</button></div>
+        <div class="composer-tools">
+          <details id="modelPicker" class="model-picker">
+            <summary id="modelPickerButton" class="model-picker-button" aria-label="选择对话模型" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelMenu">
+              <span class="model-prefix">模型</span>
+              <span id="modelPickerLabel">正在读取模型…</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"/></svg>
+            </summary>
+            <select id="modelSelect" class="native-model-select" aria-hidden="true" tabindex="-1">
+              <option>正在读取模型…</option>
+            </select>
+            <div id="modelMenu" class="model-menu" role="listbox" aria-label="可用模型"></div>
+          </details>
+          <span id="modelCapability" class="model-capability" aria-live="polite"></span>
+          <div class="media-tools">
+            <button id="ragflowToggle" type="button" class="tool-button ragflow-toggle" aria-pressed="false" aria-label="开启开放资料检索" title="从 RAGFlow 测试知识库检索开放资料（非权威）">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 8h6M8 11h5M8 14h3"/></svg>
+              <span>开放资料</span>
+            </button>
+            <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+            <button id="imageButton" type="button" class="tool-button" aria-label="添加图片" title="添加图片">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>
+              <span>图片</span>
+            </button>
+            <button id="voiceButton" type="button" class="tool-button" aria-label="开始语音输入" title="语音输入">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+              <span>语音</span>
+            </button>
+            <button id="speakToggle" type="button" class="tool-button active" aria-pressed="true" aria-label="关闭语音朗读" title="语音提问后自动朗读回答">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/></svg>
+              <span>朗读</span>
+            </button>
+          </div>
+        </div>
+        <div id="voiceStatus" class="voice-status" aria-live="polite" hidden></div>
+        <form id="chatForm" class="composer">
+          <div id="imagePreview" class="image-preview" hidden>
+            <img id="imagePreviewImg" alt="待发送图片预览" />
+            <div><strong id="imagePreviewName"></strong><small>图片已附加 · 可继续输入问题</small></div>
+            <button id="removeImage" type="button" aria-label="移除图片">×</button>
+          </div>
+          <textarea id="messageInput" rows="1" maxlength="16000" placeholder="输入问题，或按 Ctrl+V 粘贴图片…" aria-label="输入问题或粘贴图片"></textarea>
+          <button id="sendButton" type="submit" aria-label="发送问题">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+          <button id="stopButton" type="button" aria-label="停止生成" title="停止生成，保留已有内容" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>
